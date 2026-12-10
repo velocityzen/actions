@@ -74,12 +74,29 @@ gh secret set NOTARY_KEY_ID
 gh secret set NOTARY_ISSUER
 ```
 
+- **`signing-secrets`**: whether a release can be signed: `sign` is
+  `"true"` when all five are set, `"false"` with a warning when none is,
+  and some of them is an error, as is none with `required: "true"`. Pass
+  whether each is set, never its value.
 - **`macos-keychain`**: imports the `.p12` into a keychain of its own;
   outputs `keychain`, `identity` (its SHA-1) and `identity-name`.
 - **`codesign`**: signs `paths`, nested code first, with the hardened
   runtime and a timestamp; `identifier` for a bare binary.
 - **`notarize`**: notarizes a `.app`, `.dmg`, `.pkg`, `.zip` or bare binary
   with the API key, staples what can be stapled and checks Gatekeeper.
+
+```yaml
+- id: secrets
+  uses: velocityzen/actions/signing-secrets@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
+  with:
+    developer-id-p12: ${{ secrets.DEVELOPER_ID_P12 != '' }}
+    developer-id-p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD != '' }}
+    notary-key: ${{ secrets.NOTARY_KEY != '' }}
+    notary-key-id: ${{ secrets.NOTARY_KEY_ID != '' }}
+    notary-issuer: ${{ secrets.NOTARY_ISSUER != '' }}
+```
+
+In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 
 ```yaml
 - id: keychain

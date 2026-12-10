@@ -1,0 +1,68 @@
+name: Signing secrets
+description: >-
+  Says whether a release can be signed and notarized: all five signing
+  secrets are set, or none is, which a warning says. Some of them is an
+  error. Pass whether each is set, never its value, so a job that only
+  checks gets no secret.
+inputs:
+  developer-id-p12:
+    description: Whether DEVELOPER_ID_P12 is set, as secrets.DEVELOPER_ID_P12 != ''.
+    required: true
+  developer-id-p12-password:
+    description: Whether DEVELOPER_ID_P12_PASSWORD is set.
+    required: true
+  notary-key:
+    description: Whether NOTARY_KEY is set.
+    required: true
+  notary-key-id:
+    description: Whether NOTARY_KEY_ID is set.
+    required: true
+  notary-issuer:
+    description: Whether NOTARY_ISSUER is set.
+    required: true
+  required:
+    description: '"true" makes a release without the secrets an error too.'
+    default: "false"
+outputs:
+  sign:
+    description: '"true" when all five are set, "false" when none is.'
+    value: ${{ steps.check.outputs.sign }}
+runs:
+  using: composite
+  steps:
+    - name: Check the signing secrets
+      id: check
+      shell: bash
+      env:
+        HAS_DEVELOPER_ID_P12: ${{ inputs.developer-id-p12 }}
+        HAS_DEVELOPER_ID_P12_PASSWORD: ${{ inputs.developer-id-p12-password }}
+        HAS_NOTARY_KEY: ${{ inputs.notary-key }}
+        HAS_NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        HAS_NOTARY_ISSUER: ${{ inputs.notary-issuer }}
+        REQUIRED: ${{ inputs.required }}
+      run: |
+        names=(DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER)
+        missing=()
+        for name in "${names[@]}"; do
+          has="HAS_$name"
+          case ${!has} in
+            true) ;;
+            false) missing+=("$name") ;;
+            *)
+              echo "::error::Pass whether $name is set, as secrets.$name != '', not the secret itself."
+              exit 1
+              ;;
+          esac
+        done
+        if [ "${#missing[@]}" -eq 0 ]; then
+          echo "sign=true" >> "$GITHUB_OUTPUT"
+        elif [ "${#missing[@]}" -lt "${#names[@]}" ]; then
+          echo "::error title=Signing secrets missing::Set ${missing[*]} too, or none of the signing secrets."
+          exit 1
+        elif [ "$REQUIRED" = true ]; then
+          echo "::error title=No signing secrets::Set ${names[*]}: a release here is signed and notarized."
+          exit 1
+        else
+          echo "::warning title=Not signed::The repository has no signing secrets, so the release isn't signed or notarized."
+          echo "sign=false" >> "$GITHUB_OUTPUT"
+        fi

@@ -277,3 +277,79 @@ jobs:
       arm64-arguments: --no-parallel
       thread-sanitizer: true
       timeout-minutes: 30
+
+  # Nothing checked out: $/ finds the actions without it.
+  signing-secrets:
+    name: Signing secrets
+    needs: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All five
+        id: all
+        uses: $/signing-secrets
+        with:
+          developer-id-p12: "true"
+          developer-id-p12-password: "true"
+          notary-key: "true"
+          notary-key-id: "true"
+          notary-issuer: "true"
+
+      - name: None
+        id: none
+        uses: $/signing-secrets
+        with:
+          developer-id-p12: "false"
+          developer-id-p12-password: "false"
+          notary-key: "false"
+          notary-key-id: "false"
+          notary-issuer: "false"
+
+      # Each of these is to fail, and the last step checks that it did.
+      - name: Some
+        id: some
+        continue-on-error: true
+        uses: $/signing-secrets
+        with:
+          developer-id-p12: "true"
+          developer-id-p12-password: "false"
+          notary-key: "true"
+          notary-key-id: "true"
+          notary-issuer: "false"
+
+      - name: None, where they're required
+        id: none-required
+        continue-on-error: true
+        uses: $/signing-secrets
+        with:
+          developer-id-p12: "false"
+          developer-id-p12-password: "false"
+          notary-key: "false"
+          notary-key-id: "false"
+          notary-issuer: "false"
+          required: "true"
+
+      - name: A value, not whether it's set
+        id: a-value
+        continue-on-error: true
+        uses: $/signing-secrets
+        with:
+          developer-id-p12: MIIJ8gIBAz
+          developer-id-p12-password: "true"
+          notary-key: "true"
+          notary-key-id: "true"
+          notary-issuer: "true"
+
+      - name: Each said what it should
+        env:
+          ALL: ${{ steps.all.outputs.sign }}
+          NONE: ${{ steps.none.outputs.sign }}
+          SOME: ${{ steps.some.outcome }}
+          NONE_REQUIRED: ${{ steps.none-required.outcome }}
+          A_VALUE: ${{ steps.a-value.outcome }}
+        run: |
+          test "$ALL" = true
+          test "$NONE" = false
+          test "$SOME" = failure
+          test "$NONE_REQUIRED" = failure
+          test "$A_VALUE" = failure
