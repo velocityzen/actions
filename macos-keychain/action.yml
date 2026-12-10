@@ -75,12 +75,15 @@ runs:
           searched+=("${line%\"}")
         done < <(security list-keychains -d user)
         security list-keychains -d user -s "$keychain" "${searched[@]}"
-        # Every valid identity, as an installer's isn't a code signing one.
-        found=$(security find-identity -v "$keychain" | grep -F "\"$KIND: " | head -n 1 || true)
+        # Valid for code signing; an installer's identity signs packages,
+        # which the basic policy judges.
+        policy=codesigning
+        case $KIND in *Installer*) policy=basic ;; esac
+        found=$(security find-identity -v -p "$policy" "$keychain" | grep -F "\"$KIND: " | head -n 1 || true)
         if [ -z "$found" ]; then
           # The identities it has, valid or not, each with why it isn't:
           # an expired or untrusted certificate, say.
-          security find-identity "$keychain" || true
+          security find-identity -p "$policy" "$keychain" || true
           fail "The .p12 has no valid \"$KIND\" identity with its private key; the identities it has are above."
         fi
         identity=$(awk '{ print $2 }' <<< "$found")

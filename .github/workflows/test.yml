@@ -42,7 +42,7 @@ jobs:
             -addext "basicConstraints=critical,CA:false"
           /usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 \
             -passout env:PASSWORD -name "Actions Test"
-          # Trusted for code signing, so it's a valid identity. Changing
+          # Trusted for every use, so it's a valid identity. Changing
           # trust settings wants a user's authorization; which way a runner
           # image allows without one varies, so each is tried, for a minute
           # at most, in case it waits for a dialog.
@@ -52,18 +52,18 @@ jobs:
           within_a_minute() { perl -e 'alarm 60; exec @ARGV' "$@"; }
           if ! trusted; then
             echo "Trusting it as an admin"
-            within_a_minute sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            within_a_minute sudo security add-trusted-cert -d -r trustRoot \
               -k /Library/Keychains/System.keychain cert.pem || true
           fi
           if ! trusted; then
             echo "Trusting it as an admin, the authorization allowed first"
             within_a_minute sudo security authorizationdb write com.apple.trust-settings.admin allow || true
-            within_a_minute sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            within_a_minute sudo security add-trusted-cert -d -r trustRoot \
               -k /Library/Keychains/System.keychain cert.pem || true
           fi
           if ! trusted; then
             echo "Trusting it as the user"
-            within_a_minute security add-trusted-cert -r trustRoot -p codeSign cert.pem || true
+            within_a_minute security add-trusted-cert -r trustRoot cert.pem || true
           fi
           if ! trusted; then
             security verify-cert -c cert.pem -p codeSign || true
