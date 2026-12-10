@@ -1,0 +1,253 @@
+name: Test
+
+# Every push and pull request runs the actions here as an app's workflow
+# would, after zizmor has audited them.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    name: zizmor
+    uses: $/.github/workflows/zizmor.yml
+
+  # A throwaway self-signed Developer ID stands in for a real one: trusted on
+  # this runner alone, it signs as one does, but nothing it signs could be
+  # notarized.
+  signing:
+    name: Keychain and codesign
+    needs: zizmor
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      PASSWORD: actions-test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make a throwaway Developer ID
+        id: identity
+        run: |
+          cd "$RUNNER_TEMP"
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout key.pem -out cert.pem \
+            -subj "/CN=Developer ID Application: Actions Test (TEST000000)/OU=TEST000000" \
+            -addext "extendedKeyUsage=critical,codeSigning" \
+            -addext "keyUsage=critical,digitalSignature" \
+            -addext "basicConstraints=critical,CA:false"
+          /usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 \
+            -passout env:PASSWORD -name "Actions Test"
+          sudo security authorizationdb write com.apple.trust-settings.admin allow
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain cert.pem
+          rm key.pem
+          echo "p12=$(base64 -i id.p12 | tr -d '\n')" >> "$GITHUB_OUTPUT"
+
+      - name: Import it
+        id: keychain
+        uses: $/macos-keychain
+        with:
+          p12: ${{ steps.identity.outputs.p12 }}
+          password: ${{ env.PASSWORD }}
+
+      - name: A binary to sign
+        run: cp /usr/bin/true "$RUNNER_TEMP/actions-test"
+
+      - name: Sign it
+        uses: $/codesign
+        with:
+          paths: ${{ runner.temp }}/actions-test
+          identity: ${{ steps.keychain.outputs.identity }}
+          keychain: ${{ steps.keychain.outputs.keychain }}
+          identifier: com.2dubs.actions-test
+
+      - name: It's signed by the identity, with the runtime, and runs
+        env:
+          NAME: ${{ steps.keychain.outputs.identity-name }}
+        run: |
+          test "$NAME" = "Developer ID Application: Actions Test (TEST000000)"
+          details=$(codesign --display --verbose=2 "$RUNNER_TEMP/actions-test" 2>&1)
+          echo "$details"
+          grep -qx 'Identifier=com.2dubs.actions-test' <<< "$details"
+          grep -qx "Authority=$NAME" <<< "$details"
+          grep -q 'flags=.*runtime' <<< "$details"
+          "$RUNNER_TEMP/actions-test"
+
+      # Each of these is to fail, and the job checks that it did.
+      - name: A wrong password
+        id: wrong-password
+        continue-on-error: true
+        uses: $/macos-keychain
+        with:
+          p12: ${{ steps.identity.outputs.p12 }}
+          password: not-the-password
+
+      - name: Not base64
+        id: not-base64
+        continue-on-error: true
+        uses: $/macos-keychain
+        with:
+          p12: "this isn't a .p12"
+          password: ${{ env.PASSWORD }}
+
+      - name: A key that isn't one
+        id: not-a-key
+        continue-on-error: true
+        uses: $/notarize
+        with:
+          path: ${{ runner.temp }}/actions-test
+          key: not a key
+          key-id: TEST000000
+          issuer: 00000000-0000-0000-0000-000000000000
+
+      - name: Each failed, leaving nothing behind
+        env:
+          WRONG_PASSWORD: ${{ steps.wrong-password.outcome }}
+          NOT_BASE64: ${{ steps.not-base64.outcome }}
+          NOT_A_KEY: ${{ steps.not-a-key.outcome }}
+        run: |
+          test "$WRONG_PASSWORD" = failure
+          test "$NOT_BASE64" = failure
+          test "$NOT_A_KEY" = failure
+          if ls "$RUNNER_TEMP"/notary-*.p8 "$RUNNER_TEMP"/*.p12 2> /dev/null; then
+            echo "::error::A key was left behind."
+            exit 1
+          fi
+          # The good one's keychain alone.
+          test "$(find "$RUNNER_TEMP" -maxdepth 1 -name 'signing-*.keychain-db' | wc -l)" -eq 1
+          test "$(security list-keychains -d user | grep -c 'signing-')" -eq 1
+
+      # An app with a space in its display name, as some have, signed, in
+      # a DMG that's signed too.
+      - name: An app and a background
+        run: |
+          app="$RUNNER_TEMP/ActionsTest.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp /usr/bin/true "$app/Contents/MacOS/actions-test"
+          icon=/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns
+          cp "$icon" "$app/Contents/Resources/AppIcon.icns"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleName -string "Actions Test" "$plist"
+          plutil -insert CFBundleExecutable -string actions-test "$plist"
+          plutil -insert CFBundleIdentifier -string com.2dubs.actions-test "$plist"
+          plutil -insert CFBundleIconFile -string AppIcon "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          sips -s format png -z 400 600 "$icon" --out "$RUNNER_TEMP/background.png"
+          ditto "$app" "$RUNNER_TEMP/Actions Test.app"
+
+      - name: Sign the app
+        uses: $/codesign
+        with:
+          paths: |
+            ${{ runner.temp }}/ActionsTest.app/Contents/MacOS/actions-test
+            ${{ runner.temp }}/ActionsTest.app
+          identity: ${{ steps.keychain.outputs.identity }}
+          keychain: ${{ steps.keychain.outputs.keychain }}
+
+      - name: Make its DMG
+        id: dmg
+        uses: $/dmg
+        with:
+          app: ${{ runner.temp }}/ActionsTest.app
+          background: ${{ runner.temp }}/background.png
+          output: ${{ runner.temp }}/dmg
+          icon-size: "128"
+
+      # dmgs 1.2.3 can't find a path with a space, so dmg says so first.
+      - name: An app path with a space
+        id: spaced-path
+        continue-on-error: true
+        uses: $/dmg
+        with:
+          app: ${{ runner.temp }}/Actions Test.app
+          background: ${{ runner.temp }}/background.png
+
+      - name: Sign the DMG
+        uses: $/codesign
+        with:
+          paths: ${{ steps.dmg.outputs.path }}
+          identity: ${{ steps.keychain.outputs.identity }}
+          keychain: ${{ steps.keychain.outputs.keychain }}
+          options: ""
+
+      - name: The DMG is signed and holds the signed app
+        env:
+          DMG: ${{ steps.dmg.outputs.path }}
+          NAME: ${{ steps.keychain.outputs.identity-name }}
+          SPACED_PATH: ${{ steps.spaced-path.outcome }}
+        run: |
+          test "$SPACED_PATH" = failure
+          test "$DMG" = "$RUNNER_TEMP/dmg/Actions Test.dmg"
+          codesign --display --verbose=2 "$DMG" 2>&1 | grep -qx "Authority=$NAME"
+          mkdir "$RUNNER_TEMP/mounted"
+          hdiutil attach -nobrowse -readonly -quiet -mountpoint "$RUNNER_TEMP/mounted" "$DMG"
+          ls -la "$RUNNER_TEMP/mounted"
+          status=0
+          {
+            codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/mounted/ActionsTest.app"
+            test "$(readlink "$RUNNER_TEMP/mounted/Applications")" = /Applications
+            test -f "$RUNNER_TEMP/mounted/.background/background.png"
+            test -f "$RUNNER_TEMP/mounted/.DS_Store"
+          } || status=$?
+          hdiutil detach -quiet "$RUNNER_TEMP/mounted"
+          exit "$status"
+
+      - name: Delete the keychain
+        if: always()
+        env:
+          KEYCHAIN: ${{ steps.keychain.outputs.keychain }}
+        run: if [ -n "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+
+  swift:
+    name: Swift (${{ matrix.runner }})
+    needs: zizmor
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/setup-swift
+        with:
+          swift-version: "6.4"
+
+      - uses: $/swift-test
+        with:
+          working-directory: .github/test-package
+
+      - name: A test that fails
+        id: fails
+        continue-on-error: true
+        uses: $/swift-test
+        env:
+          TEST_PACKAGE_FAIL: "1"
+        with:
+          arguments: --filter failsWhenAsked
+          working-directory: .github/test-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.fails.outcome }}
+        run: test "$OUTCOME" = failure
+
+  nightly:
+    name: Nightly
+    needs: zizmor
+    uses: $/.github/workflows/swift-nightly.yml
+    with:
+      working-directory: .github/test-package
+      scale: "0.1"
+      arm64-arguments: --no-parallel
+      thread-sanitizer: true
+      timeout-minutes: 30

@@ -1,0 +1,38 @@
+name: Release notes
+description: >-
+  Checks the release notes are there, in the checked-out repository, and
+  not blank.
+inputs:
+  path:
+    description: The notes' file.
+    default: release.md
+  required:
+    description: >-
+      "false" lets the notes be missing or blank: found is false and a notice
+      says nothing is released, for a tag that releases nothing.
+    default: "true"
+outputs:
+  found:
+    description: '"true" when the notes are there and not blank.'
+    value: ${{ steps.check.outputs.found }}
+runs:
+  using: composite
+  steps:
+    - name: Check the release notes
+      id: check
+      shell: bash
+      env:
+        NOTES: ${{ inputs.path }}
+        REQUIRED: ${{ inputs.required }}
+      run: |
+        if [ -f "$NOTES" ] && grep -q '[^[:space:]]' "$NOTES"; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "found=false" >> "$GITHUB_OUTPUT"
+        if [ "$REQUIRED" = false ]; then
+          echo "::notice title=Nothing released::$NOTES is missing or blank, so nothing is released."
+        else
+          echo "::error::$NOTES is missing or blank: a release needs its notes."
+          exit 1
+        fi

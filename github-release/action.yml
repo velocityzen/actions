@@ -1,0 +1,223 @@
+name: GitHub release
+description: >-
+  Publishes a GitHub release of a tag with its files, optionally with a
+  .sha256 beside each and build provenance attested. It can remove the
+  release notes from the branch once they're released.
+inputs:
+  tag:
+    description: The tag to release.
+    required: true
+  files:
+    description: >-
+      The files, a path or glob a line; a glob that matches nothing is an
+      error.
+    default: ""
+  notes-file:
+    description: >-
+      The notes, in the checked-out repository; empty lets GitHub write them
+      from the pull requests since the last release.
+    default: release.md
+  title:
+    description: The release's title; the tag otherwise.
+    default: ""
+  target:
+    description: >-
+      The commit to tag, where the tag doesn't exist yet; empty when it must
+      exist already.
+    default: ""
+  prerelease:
+    description: '"true", "false", or "auto": a pre-release when the tag has a "-".'
+    default: auto
+  latest:
+    description: '"true" or "false" for the release the repository shows as latest; GitHub decides otherwise.'
+    default: ""
+  checksums:
+    description: '"true" adds <file>.sha256 beside each file, as sha256sum writes it.'
+    default: "false"
+  attest:
+    description: >-
+      "true" attests the files' build provenance; the job needs id-token:
+      write and attestations: write.
+    default: "false"
+  existing:
+    description: >-
+      When the tag is released already: "fail", "skip", or "upload", adding
+      the files to it (failing if one of that name is there).
+    default: fail
+  remove-notes:
+    description: >-
+      "true" removes notes-file from the default branch once released, if
+      it's the one the tag has; the job needs contents: write.
+    default: "false"
+  token:
+    description: "The token to release with; it needs contents: write."
+    default: ${{ github.token }}
+outputs:
+  url:
+    description: The release's page.
+    value: ${{ steps.release.outputs.url }}
+runs:
+  using: composite
+  steps:
+    - name: List the files
+      id: files
+      shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        CHECKSUMS: ${{ inputs.checksums }}
+      run: |
+        shopt -s nullglob
+        files=()
+        while IFS= read -r pattern; do
+          pattern=${pattern#"${pattern%%[![:space:]]*}"}
+          pattern=${pattern%"${pattern##*[![:space:]]}"}
+          if [ -z "$pattern" ]; then continue; fi
+          IFS=$'\n'
+          # Unquoted, so the glob matches; split at new lines alone.
+          # shellcheck disable=SC2206
+          matched=($pattern)
+          unset IFS
+          if [ "${#matched[@]}" -eq 0 ]; then
+            echo "::error::Nothing matches $pattern."
+            exit 1
+          fi
+          for file in "${matched[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file isn't a file."
+              exit 1
+            fi
+          done
+          files+=("${matched[@]}")
+        done <<< "$FILES"
+        list=$(mktemp "$RUNNER_TEMP/release-files.XXXXXX")
+        subjects=$(mktemp "$RUNNER_TEMP/release-subjects.XXXXXX")
+        for file in "${files[@]}"; do
+          echo "$file" >> "$list"
+          echo "$file" >> "$subjects"
+          if [ "$CHECKSUMS" = true ]; then
+            (
+              cd "$(dirname "$file")"
+              name=$(basename "$file")
+              if command -v sha256sum > /dev/null; then
+                sha256sum "$name" > "$name.sha256"
+              else
+                shasum -a 256 "$name" > "$name.sha256"
+              fi
+            )
+            echo "$file.sha256" >> "$list"
+          fi
+        done
+        echo "Releasing:"
+        cat "$list"
+        {
+          echo "list=$list"
+          echo "subjects=$subjects"
+          echo "count=${#files[@]}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Read the subjects
+      id: subjects
+      if: inputs.attest == 'true'
+      shell: bash
+      env:
+        SUBJECTS: ${{ steps.files.outputs.subjects }}
+        COUNT: ${{ steps.files.outputs.count }}
+      run: |
+        if [ "$COUNT" -eq 0 ]; then
+          echo "::error::attest needs files to attest."
+          exit 1
+        fi
+        {
+          echo "paths<<EOF_$GITHUB_RUN_ID"
+          cat "$SUBJECTS"
+          echo "EOF_$GITHUB_RUN_ID"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Attest the build provenance
+      if: inputs.attest == 'true'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: ${{ steps.subjects.outputs.paths }}
+
+    - name: Release ${{ inputs.tag }}
+      id: release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ inputs.tag }}
+        LIST: ${{ steps.files.outputs.list }}
+        NOTES: ${{ inputs.notes-file }}
+        TITLE: ${{ inputs.title }}
+        TARGET: ${{ inputs.target }}
+        PRERELEASE: ${{ inputs.prerelease }}
+        LATEST: ${{ inputs.latest }}
+        EXISTING: ${{ inputs.existing }}
+      run: |
+        files=()
+        while IFS= read -r file; do files+=("$file"); done < "$LIST"
+        if gh release view "$TAG" > /dev/null 2>&1; then
+          case $EXISTING in
+            skip)
+              echo "::notice title=Released already::$TAG is released already; nothing changed."
+              ;;
+            upload)
+              if [ "${#files[@]}" -gt 0 ]; then gh release upload "$TAG" "${files[@]}"; fi
+              ;;
+            *)
+              echo "::error::$TAG is released already."
+              exit 1
+              ;;
+          esac
+        else
+          options=(--title "${TITLE:-$TAG}")
+          if [ -n "$NOTES" ]; then
+            if [ ! -f "$NOTES" ] || ! grep -q '[^[:space:]]' "$NOTES"; then
+              echo "::error::$NOTES is missing or blank."
+              exit 1
+            fi
+            options+=(--notes-file "$NOTES")
+          else
+            options+=(--generate-notes)
+          fi
+          if [ -n "$TARGET" ]; then options+=(--target "$TARGET"); else options+=(--verify-tag); fi
+          case $PRERELEASE in
+            true) options+=(--prerelease) ;;
+            auto) if [[ "$TAG" == *-* ]]; then options+=(--prerelease); fi ;;
+          esac
+          if [ -n "$LATEST" ]; then options+=("--latest=$LATEST"); fi
+          gh release create "$TAG" "${files[@]}" "${options[@]}"
+        fi
+        rm -f "$LIST"
+        echo "url=$(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+
+    # Only the notes the tag released, so notes for the next release, added
+    # since, stay.
+    - name: Remove the release notes
+      if: inputs.remove-notes == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+        NOTES: ${{ inputs.notes-file }}
+      run: |
+        if [ -z "$NOTES" ]; then exit 0; fi
+        branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+        # The blob of the notes released, as checked out.
+        released=$(git hash-object "$NOTES")
+        error=$(mktemp "$RUNNER_TEMP/notes-error.XXXXXX")
+        if ! current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$NOTES?ref=$branch" --jq .sha 2> "$error"); then
+          if grep -q "HTTP 404" "$error"; then
+            echo "::notice::$branch has no $NOTES to remove."
+            exit 0
+          fi
+          cat "$error" >&2
+          exit 1
+        fi
+        if [ "$current" != "$released" ]; then
+          echo "::warning title=$NOTES kept::$NOTES on $branch isn't the one $TAG released, so it stays."
+          exit 0
+        fi
+        gh api --method DELETE "repos/$GITHUB_REPOSITORY/contents/$NOTES" \
+          -f message="Remove $NOTES after releasing $TAG" -f sha="$current" -f branch="$branch" \
+          --jq '"Removed in " + .commit.sha'

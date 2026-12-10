@@ -1,0 +1,122 @@
+name: Notarize
+description: >-
+  Has Apple notarize a signed app, DMG, installer package, zip or bare
+  binary with an App Store Connect API key, waits for it, staples the ticket
+  to what can hold one and checks that Gatekeeper accepts it.
+inputs:
+  path:
+    description: >-
+      What to notarize: a .app, .dmg, .pkg or .zip, or a bare binary, which
+      is zipped to send and can't be stapled.
+    required: true
+  key:
+    description: The API key's AuthKey_….p8, its text or in base64.
+    required: true
+  key-id:
+    description: The API key's ID.
+    required: true
+  issuer:
+    description: The API key's issuer ID.
+    required: true
+  staple:
+    description: Staple the ticket to a .app, .dmg or .pkg.
+    default: "true"
+  timeout:
+    description: How long to wait for Apple, as notarytool --timeout takes it.
+    default: 30m
+outputs:
+  id:
+    description: The submission's ID.
+    value: ${{ steps.submit.outputs.id }}
+runs:
+  using: composite
+  steps:
+    - name: Write the API key
+      shell: bash
+      env:
+        NOTARY_KEY: ${{ inputs.key }}
+      run: |
+        if [ "$RUNNER_OS" != macOS ]; then
+          echo "::error::notarytool is macOS's; this runner is $RUNNER_OS."
+          exit 1
+        fi
+        key="$RUNNER_TEMP/notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.p8"
+        if grep -q 'BEGIN PRIVATE KEY' <<< "$NOTARY_KEY"; then
+          printf '%s\n' "$NOTARY_KEY" > "$key"
+        else
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$key" 2> /dev/null || true
+        fi
+        if ! openssl pkey -in "$key" -noout 2> /dev/null; then
+          rm -f "$key"
+          echo "::error::key isn't a .p8's text, nor a .p8 in base64: base64 -i AuthKey_KEYID.p8 | gh secret set NOTARY_KEY"
+          exit 1
+        fi
+
+    - name: Submit and wait
+      id: submit
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+        NOTARY_KEY_ID: ${{ inputs.key-id }}
+        NOTARY_ISSUER: ${{ inputs.issuer }}
+        TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        key="$RUNNER_TEMP/notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.p8"
+        auth=(--key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+        if [ ! -e "$TARGET" ]; then
+          echo "::error::There's nothing at $TARGET to notarize."
+          exit 1
+        fi
+        # notarytool takes a .dmg, .pkg or .zip: anything else goes in a zip.
+        case "$TARGET" in
+          *.dmg | *.pkg | *.zip) submitted=$TARGET ;;
+          *)
+            # A folder, as a .app, is zipped by its name; a file as itself.
+            submitted="$RUNNER_TEMP/$(basename "$TARGET").zip"
+            kept=()
+            if [ -d "$TARGET" ]; then kept=(--keepParent); fi
+            ditto -c -k --norsrc --noextattr "${kept[@]}" "$TARGET" "$submitted"
+            ;;
+        esac
+        xcrun notarytool submit "$submitted" "${auth[@]}" \
+          --wait --timeout "$TIMEOUT" --output-format json > "$RUNNER_TEMP/notary.json" || true
+        cat "$RUNNER_TEMP/notary.json"
+        id=$(jq -r '.id // empty' "$RUNNER_TEMP/notary.json" 2> /dev/null || true)
+        status=$(jq -r '.status // empty' "$RUNNER_TEMP/notary.json" 2> /dev/null || true)
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+        if [ "$status" != Accepted ]; then
+          if [ -n "$id" ]; then xcrun notarytool log "$id" "${auth[@]}" || true; fi
+          echo "::error title=Not notarized::Notarization of $TARGET ended with \"${status:-no status}\"."
+          exit 1
+        fi
+
+    # A bare binary or a zip holds no ticket: Gatekeeper looks it up online.
+    - name: Staple and assess
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+        STAPLE: ${{ inputs.staple }}
+      run: |
+        case "$TARGET" in
+          *.app | *.app/) kind=exec ;;
+          *.dmg) kind=open ;;
+          *.pkg) kind=install ;;
+          *.zip) exit 0 ;;
+          *) kind=binary ;;
+        esac
+        if [ "$kind" != binary ] && [ "$STAPLE" = true ]; then
+          xcrun stapler staple "$TARGET"
+          xcrun stapler validate "$TARGET"
+        fi
+        case $kind in
+          exec) assessed=(--type exec) ;;
+          open) assessed=(--type open --context context:primary-signature) ;;
+          *) assessed=(--type install) ;;
+        esac
+        spctl --assess "${assessed[@]}" --verbose=2 "$TARGET" \
+          || echo "::warning::Notarized, but Gatekeeper doesn't accept $TARGET yet."
+
+    - name: Remove the API key
+      if: always()
+      shell: bash
+      run: rm -f "$RUNNER_TEMP/notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.p8"

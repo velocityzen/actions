@@ -1,0 +1,92 @@
+name: DMG
+description: >-
+  Makes an app's DMG with dmgs: the app beside a link to Applications, over
+  a background, named for the app. Sign it with codesign (options: "") and
+  notarize it after; dmgs's own --sign adds no timestamp, so it isn't used.
+inputs:
+  app:
+    description: The .app to put in it.
+    required: true
+  background:
+    description: The window's background image; the window is its size.
+    required: true
+  output:
+    description: The folder the DMG goes in, as <app's name>.dmg.
+    default: .
+  icon-size:
+    description: The icons' size in the window.
+    default: "100"
+  dmgs-version:
+    description: The dmgs release to make it with; dmgs-sha256 changes with it.
+    default: 1.2.3
+  dmgs-sha256:
+    description: That release's dmgs.tar.gz SHA-256.
+    default: 2b1b35482308f6dd93d9a3b80be1516aa4ad8aa6e2c5897d643e89165939915f
+outputs:
+  path:
+    description: The DMG's path.
+    value: ${{ steps.make.outputs.path }}
+runs:
+  using: composite
+  steps:
+    # dmgs is pinned and checked, so a new release can't change a DMG
+    # unnoticed. It's an arm64 binary, downloaded without quarantine.
+    - name: Install dmgs ${{ inputs.dmgs-version }}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.dmgs-version }}
+        SHA256: ${{ inputs.dmgs-sha256 }}
+      run: |
+        if [ "$RUNNER_OS" != macOS ]; then
+          echo "::error::A DMG is made on macOS; this runner is $RUNNER_OS."
+          exit 1
+        fi
+        mkdir -p "$RUNNER_TEMP/dmgs-$VERSION"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/dmgs-$VERSION.tar.gz" \
+          "https://github.com/velocityzen/dmgs/releases/download/$VERSION/dmgs.tar.gz"
+        echo "$SHA256  $RUNNER_TEMP/dmgs-$VERSION.tar.gz" | shasum -a 256 -c -
+        tar -xzf "$RUNNER_TEMP/dmgs-$VERSION.tar.gz" -C "$RUNNER_TEMP/dmgs-$VERSION" dmgs
+
+    - name: Make the DMG
+      id: make
+      shell: bash
+      env:
+        VERSION: ${{ inputs.dmgs-version }}
+        APP: ${{ inputs.app }}
+        BACKGROUND: ${{ inputs.background }}
+        OUTPUT: ${{ inputs.output }}
+        ICON_SIZE: ${{ inputs.icon-size }}
+      run: |
+        if [ ! -d "$APP" ]; then
+          echo "::error::There's no app at $APP."
+          exit 1
+        fi
+        if [ ! -f "$BACKGROUND" ]; then
+          echo "::error::There's no background at $BACKGROUND."
+          exit 1
+        fi
+        # dmgs 1.2.3 percent-encodes the paths it's given, then can't find
+        # them, when one has a space or anything else a URL encodes. The
+        # app's display name can have a space; its path can't.
+        for given in "$APP" "$BACKGROUND"; do
+          absolute="$(cd "$(dirname "$given")" && pwd)/$(basename "$given")"
+          if printf '%s' "$absolute" | LC_ALL=C grep -q '[^A-Za-z0-9/._~!$&'"'"'()*+,;=:@-]'; then
+            echo "::error::dmgs $VERSION can't take a path with a space, or another character a URL encodes: $absolute"
+            exit 1
+          fi
+        done
+        # Made in a folder of its own, so it's the one DMG there, whatever
+        # dmgs names it, then moved to the output, over one of that name.
+        made_in=$(mktemp -d "$RUNNER_TEMP/dmg.XXXXXX")
+        "$RUNNER_TEMP/dmgs-$VERSION/dmgs" create "$APP" "$BACKGROUND" --output "$made_in" --icon-size "$ICON_SIZE"
+        made=$(find "$made_in" -maxdepth 1 -name '*.dmg' | head -n 1)
+        if [ -z "$made" ]; then
+          echo "::error::dmgs made no DMG."
+          exit 1
+        fi
+        hdiutil verify -quiet "$made"
+        mkdir -p "$OUTPUT"
+        path="$OUTPUT/$(basename "$made")"
+        mv -f "$made" "$path"
+        rmdir "$made_in"
+        echo "path=$path" >> "$GITHUB_OUTPUT"

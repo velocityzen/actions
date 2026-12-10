@@ -1,0 +1,132 @@
+# Runs a Swift package's tests the long way, as a nightly run does: Hegel's
+# nightly profile, on macOS and on Linux (x86_64 and arm64), optionally with
+# the thread sanitizer too. The caller sets when.
+name: Swift nightly
+
+on:
+  workflow_call:
+    inputs:
+      swift-version:
+        description: The release, e.g. "6.4"; on Linux it's the swift image's tag.
+        type: string
+        default: "6.4"
+      arguments:
+        description: swift test's arguments, split at spaces, e.g. "--filter PropertyTests".
+        type: string
+        default: ""
+      scale:
+        description: HEGEL_TEST_CASES_SCALE, multiplying each property's test cases.
+        type: string
+        default: ""
+      working-directory:
+        description: The package's folder.
+        type: string
+        default: .
+      macos-runner:
+        type: string
+        default: macos-26
+      xcode:
+        description: The Xcode to select on macOS, e.g. /Applications/Xcode_27.1.app; the runner's own otherwise.
+        type: string
+        default: ""
+      linux:
+        type: boolean
+        default: true
+      linux-arm64:
+        description: Run on Linux arm64 too.
+        type: boolean
+        default: true
+      arm64-arguments:
+        description: More arguments on Linux arm64, e.g. "--no-parallel".
+        type: string
+        default: ""
+      thread-sanitizer:
+        description: Run the tests with the thread sanitizer too, on macOS.
+        type: boolean
+        default: false
+      thread-sanitizer-arguments:
+        description: Its swift test arguments, after --sanitize=thread, e.g. "--skip SomeTest".
+        type: string
+        default: ""
+      retry-on:
+        description: swift-test's retry-on, on Linux.
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 60
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      HEGEL_DEFAULT_PROFILE: nightly
+      HEGEL_STATISTICS: "1"
+      HEGEL_TEST_CASES_SCALE: ${{ inputs.scale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        if: inputs.xcode != ''
+        env:
+          XCODE: ${{ inputs.xcode }}
+        run: sudo xcode-select --switch "$XCODE"
+      - uses: $/setup-swift
+        with:
+          swift-version: ${{ inputs.swift-version }}
+      - uses: $/swift-test
+        with:
+          arguments: ${{ inputs.arguments }}
+          working-directory: ${{ inputs.working-directory }}
+
+  linux:
+    name: Linux (${{ matrix.runner }})
+    if: inputs.linux
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.linux-arm64 && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    container: swift:${{ inputs.swift-version }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      HEGEL_DEFAULT_PROFILE: nightly
+      HEGEL_STATISTICS: "1"
+      HEGEL_TEST_CASES_SCALE: ${{ inputs.scale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/swift-test
+        with:
+          arguments: ${{ inputs.arguments }} ${{ endsWith(matrix.runner, '-arm') && inputs.arm64-arguments || '' }}
+          working-directory: ${{ inputs.working-directory }}
+          retry-on: ${{ inputs.retry-on }}
+
+  thread-sanitizer:
+    name: Thread sanitizer
+    if: inputs.thread-sanitizer
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        if: inputs.xcode != ''
+        env:
+          XCODE: ${{ inputs.xcode }}
+        run: sudo xcode-select --switch "$XCODE"
+      - uses: $/setup-swift
+        with:
+          swift-version: ${{ inputs.swift-version }}
+      - uses: $/swift-test
+        with:
+          arguments: --sanitize=thread ${{ inputs.thread-sanitizer-arguments }}
+          working-directory: ${{ inputs.working-directory }}

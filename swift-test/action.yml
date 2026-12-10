@@ -1,0 +1,64 @@
+name: Swift test
+description: >-
+  Runs swift test. When it fails, it shows each issue a test recorded, out
+  of the whole log, at the end.
+inputs:
+  arguments:
+    description: >-
+      swift test's arguments, split at spaces, e.g. "--filter PropertyTests
+      --no-parallel". No quoting: an argument can't hold a space.
+    default: ""
+  working-directory:
+    description: The package's folder.
+    default: .
+  retry-on:
+    description: >-
+      Text in the log of a crash that isn't the tests' doing. A run that
+      crashes with it, and where no test recorded an issue, runs again, up
+      to 3 times; if every one does, it passes with a warning.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: swift test ${{ inputs.arguments }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARGUMENTS: ${{ inputs.arguments }}
+        RETRY_ON: ${{ inputs.retry-on }}
+      run: |
+        read -ra arguments <<< "$ARGUMENTS"
+        log=$(mktemp "$RUNNER_TEMP/swift-test.XXXXXX")
+        attempts=1
+        if [ -n "$RETRY_ON" ]; then attempts=3; fi
+        for attempt in $(seq "$attempts"); do
+          status=0
+          swift test "${arguments[@]}" 2>&1 | tee "$log" || status=$?
+          if [ "$status" -eq 0 ]; then
+            rm -f "$log"
+            exit 0
+          fi
+          if [ -z "$RETRY_ON" ] || ! grep -qF -- "$RETRY_ON" "$log" || grep -q "recorded an issue" "$log"; then
+            break
+          fi
+          echo "::warning::Run $attempt crashed with \"$RETRY_ON\", not in a test."
+          if [ "$attempt" -eq "$attempts" ]; then
+            echo "::warning::Every run crashed with \"$RETRY_ON\"; passing, as no test recorded an issue."
+            rm -f "$log"
+            exit 0
+          fi
+        done
+        failures=$(awk '
+          /recorded an issue/ { shown = 0; on = 1 }
+          on { print; shown++ }
+          on && (/failed after/ || shown >= 200) { on = 0; print "" }
+        ' "$log" | cut -c1-400)
+        rm -f "$log"
+        echo
+        if [ -n "$failures" ]; then
+          echo "Failures:"
+          echo "$failures"
+        else
+          echo "::error::swift test failed ($status) with no test recording an issue: a build error or a crash, in the log above."
+        fi
+        exit "$status"

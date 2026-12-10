@@ -1,0 +1,62 @@
+name: Codesign
+description: >-
+  Signs files with a Developer ID for notarization: the hardened runtime and
+  a secure timestamp, each verified after. Lists are signed in order, so
+  nested code goes before what contains it.
+inputs:
+  paths:
+    description: What to sign, one path a line, nested code first.
+    required: true
+  identity:
+    description: The identity, as macos-keychain's identity output, or its name.
+    required: true
+  keychain:
+    description: The keychain it's in, as macos-keychain's keychain output.
+    default: ""
+  identifier:
+    description: >-
+      The signing identifier, such as com.2dubs.runners: a bare binary's is
+      its file name otherwise. Only with one path.
+    default: ""
+  entitlements:
+    description: An entitlements .plist to sign with, if any.
+    default: ""
+  options:
+    description: codesign --options; runtime is what notarization needs.
+    default: runtime
+runs:
+  using: composite
+  steps:
+    - name: Sign
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        IDENTITY: ${{ inputs.identity }}
+        KEYCHAIN: ${{ inputs.keychain }}
+        IDENTIFIER: ${{ inputs.identifier }}
+        ENTITLEMENTS: ${{ inputs.entitlements }}
+        OPTIONS: ${{ inputs.options }}
+      run: |
+        targets=()
+        while IFS= read -r target; do
+          if [ -n "$target" ]; then targets+=("$target"); fi
+        done <<< "$PATHS"
+        if [ "${#targets[@]}" -eq 0 ]; then
+          echo "::error::paths names nothing to sign."
+          exit 1
+        fi
+        if [ -n "$IDENTIFIER" ] && [ "${#targets[@]}" -ne 1 ]; then
+          echo "::error::identifier is one path's, and paths names ${#targets[@]}."
+          exit 1
+        fi
+        flags=(--force --timestamp --sign "$IDENTITY")
+        if [ -n "$KEYCHAIN" ]; then flags+=(--keychain "$KEYCHAIN"); fi
+        if [ -n "$IDENTIFIER" ]; then flags+=(--identifier "$IDENTIFIER"); fi
+        if [ -n "$ENTITLEMENTS" ]; then flags+=(--entitlements "$ENTITLEMENTS"); fi
+        if [ -n "$OPTIONS" ]; then flags+=(--options "$OPTIONS"); fi
+        for target in "${targets[@]}"; do
+          codesign "${flags[@]}" "$target"
+          codesign --verify --strict --verbose=2 "$target"
+          codesign --display --verbose=2 "$target" 2>&1 \
+            | grep -E '^(Identifier|Authority|TeamIdentifier|Timestamp|Runtime Version)=' || true
+        done

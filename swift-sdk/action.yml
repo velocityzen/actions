@@ -1,0 +1,45 @@
+name: Install a Swift SDK
+description: >-
+  Installs a Swift SDK bundle, such as swift.org's Static Linux or Android
+  SDK, once its SHA-256 checks out. The SDK must be for the toolchain's
+  exact Swift version.
+inputs:
+  url:
+    description: The .artifactbundle.tar.gz's URL.
+    required: true
+  sha256:
+    description: Its SHA-256.
+    required: true
+  sdks-path:
+    description: Where to install it, as swift sdk install --swift-sdks-path; the default place otherwise.
+    default: ""
+runs:
+  using: composite
+  steps:
+    # curl downloads it, retrying, and swift sdk install gets the file:
+    # given a URL, SwiftPM downloads with URLSession, which on Linux can
+    # crash once the download is done ("_MultiHandle deallocated with
+    # non-zero retain count") and fail the job.
+    - name: Install the SDK
+      shell: bash
+      env:
+        SDK_URL: ${{ inputs.url }}
+        SDK_SHA256: ${{ inputs.sha256 }}
+        SDKS_PATH: ${{ inputs.sdks-path }}
+      run: |
+        archive="$RUNNER_TEMP/$(basename "$SDK_URL")"
+        if ! command -v curl > /dev/null; then
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends curl ca-certificates > /dev/null
+        fi
+        curl -fsSL --retry 5 --retry-all-errors -o "$archive" "$SDK_URL"
+        if command -v sha256sum > /dev/null; then
+          echo "$SDK_SHA256  $archive" | sha256sum --check --strict -
+        else
+          echo "$SDK_SHA256  $archive" | shasum -a 256 -c -
+        fi
+        options=()
+        if [ -n "$SDKS_PATH" ]; then options=(--swift-sdks-path "$SDKS_PATH"); fi
+        swift sdk install "$archive" "${options[@]}"
+        rm "$archive"
+        swift sdk list "${options[@]}"
