@@ -4,7 +4,7 @@ GitHub Actions shared by velocityzen's apps and packages. Pin each by
 commit, as every action is pinned:
 
 ```yaml
-uses: velocityzen/actions/notarize@<commit sha> # v1
+uses: velocityzen/actions/notarize@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
 ```
 
 ## Swift
@@ -20,10 +20,10 @@ uses: velocityzen/actions/notarize@<commit sha> # v1
   toolchain's exact version.
 
 ```yaml
-- uses: velocityzen/actions/setup-swift@<sha> # v1
+- uses: velocityzen/actions/setup-swift@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     swift-version: "6.4"
-- uses: velocityzen/actions/swift-test@<sha> # v1
+- uses: velocityzen/actions/swift-test@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     arguments: --parallel
 ```
@@ -43,7 +43,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@<sha> # v1
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
     with:
       arguments: --filter PropertyTests
       scale: "20"
@@ -83,17 +83,17 @@ gh secret set NOTARY_ISSUER
 
 ```yaml
 - id: keychain
-  uses: velocityzen/actions/macos-keychain@<sha> # v1
+  uses: velocityzen/actions/macos-keychain@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     p12: ${{ secrets.DEVELOPER_ID_P12 }}
     password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-- uses: velocityzen/actions/codesign@<sha> # v1
+- uses: velocityzen/actions/codesign@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     paths: bin/runners
     identity: ${{ steps.keychain.outputs.identity }}
     keychain: ${{ steps.keychain.outputs.keychain }}
     identifier: com.2dubs.runners
-- uses: velocityzen/actions/notarize@<sha> # v1
+- uses: velocityzen/actions/notarize@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     path: bin/runners
     key: ${{ secrets.NOTARY_KEY }}
@@ -117,12 +117,12 @@ The app's and background's paths can't have a space yet.
 
 ```yaml
 - id: dmg
-  uses: velocityzen/actions/dmg@<sha> # v1
+  uses: velocityzen/actions/dmg@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     app: build/Plays.app
     background: resources/macos/dmg-background.tiff
     icon-size: "128"
-- uses: velocityzen/actions/codesign@<sha> # v1
+- uses: velocityzen/actions/codesign@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   with:
     paths: ${{ steps.dmg.outputs.path }}
     identity: ${{ steps.keychain.outputs.identity }}
@@ -146,15 +146,15 @@ The app's and background's paths can't have a space yet.
 permissions:
   contents: write
 steps:
-  - uses: actions/checkout@<sha> # v7
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       persist-credentials: false
-  - uses: velocityzen/actions/release-notes@<sha> # v1
-  - uses: actions/download-artifact@<sha> # v8
+  - uses: velocityzen/actions/release-notes@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
+  - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
       path: dist
       merge-multiple: true
-  - uses: velocityzen/actions/github-release@<sha> # v1
+  - uses: velocityzen/actions/github-release@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
     with:
       tag: ${{ github.ref_name }}
       files: dist/*
@@ -169,7 +169,7 @@ audits the workflows and actions, and its findings fail the job.
 ```yaml
 jobs:
   zizmor:
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@<sha> # v1
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@426601562c7cafcb311b41c60fa1dfac6629fe86 # v1.0.0
   build:
     needs: zizmor
 ```
