@@ -1,0 +1,185 @@
+name: Sparkle appcast
+description: >-
+  Adds an update's item to a Sparkle appcast, newest first, and commits and
+  pushes it to the branch checked out, with anything earlier steps staged.
+  A version the appcast lists already is an error, as is an appcast that
+  isn't well-formed once the item is in.
+inputs:
+  appcast:
+    description: The appcast, in the repository checked out.
+    default: docs/appcast.xml
+  url:
+    description: Where the update is downloaded from.
+    required: true
+  signature:
+    description: Its EdDSA signature, as sparkle-sign outputs it.
+    required: true
+  length:
+    description: Its size in bytes, as sparkle-sign outputs it.
+    required: true
+  version:
+    description: The app's CFBundleVersion, which Sparkle compares.
+    required: true
+  short-version:
+    description: The app's CFBundleShortVersionString, the version shown.
+    default: ""
+  minimum-system-version:
+    description: The oldest macOS the update runs on, its LSMinimumSystemVersion.
+    default: ""
+  title:
+    description: The item's title; "Version <short-version>" otherwise.
+    default: ""
+  commit:
+    description: >-
+      "true" commits and pushes the appcast to the branch checked out;
+      "false" only adds the item.
+    default: "true"
+  message:
+    description: The commit's message; "Version <short-version> in the appcast" otherwise.
+    default: ""
+  token:
+    description: "The token to push with; it needs contents: write."
+    default: ${{ github.token }}
+outputs:
+  commit:
+    description: The commit pushed, when commit is "true".
+    value: ${{ steps.commit.outputs.commit }}
+runs:
+  using: composite
+  steps:
+    - name: Add the item
+      id: item
+      shell: bash
+      env:
+        APPCAST: ${{ inputs.appcast }}
+        URL: ${{ inputs.url }}
+        SIGNATURE: ${{ inputs.signature }}
+        LENGTH: ${{ inputs.length }}
+        VERSION: ${{ inputs.version }}
+        SHORT_VERSION: ${{ inputs.short-version }}
+        MINIMUM_SYSTEM_VERSION: ${{ inputs.minimum-system-version }}
+        TITLE: ${{ inputs.title }}
+      run: |
+        if [ ! -f "$APPCAST" ]; then
+          echo "::error::There's no appcast at $APPCAST."
+          exit 1
+        fi
+        for input in url:URL signature:SIGNATURE version:VERSION; do
+          variable=${input#*:}
+          if [ -z "${!variable}" ]; then
+            echo "::error::The item needs ${input%%:*}."
+            exit 1
+          fi
+        done
+        if ! [[ "$LENGTH" =~ ^[0-9]+$ ]]; then
+          echo "::error::length is the update's size in bytes, not \"$LENGTH\"."
+          exit 1
+        fi
+        escape() {
+          local s=${1//&/&amp;}
+          s=${s//</&lt;}
+          s=${s//>/&gt;}
+          printf '%s' "${s//\"/&quot;}"
+        }
+        shown=${SHORT_VERSION:-$VERSION}
+        title=${TITLE:-Version $shown}
+        if grep -qF "<sparkle:version>$(escape "$VERSION")</sparkle:version>" "$APPCAST"; then
+          echo "::error::$APPCAST lists version $VERSION already."
+          exit 1
+        fi
+        trap 'rm -f "${item:-}" "${updated:-}"' EXIT
+        item=$(mktemp "$RUNNER_TEMP/appcast-item.XXXXXX")
+        {
+          echo "<item>"
+          echo "    <title>$(escape "$title")</title>"
+          echo "    <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>"
+          echo "    <sparkle:version>$(escape "$VERSION")</sparkle:version>"
+          if [ -n "$SHORT_VERSION" ]; then
+            echo "    <sparkle:shortVersionString>$(escape "$SHORT_VERSION")</sparkle:shortVersionString>"
+          fi
+          if [ -n "$MINIMUM_SYSTEM_VERSION" ]; then
+            echo "    <sparkle:minimumSystemVersion>$(escape "$MINIMUM_SYSTEM_VERSION")</sparkle:minimumSystemVersion>"
+          fi
+          echo "    <enclosure"
+          echo "        url=\"$(escape "$URL")\""
+          echo "        sparkle:edSignature=\"$(escape "$SIGNATURE")\""
+          echo "        length=\"$LENGTH\""
+          echo "        type=\"application/octet-stream\" />"
+          echo "</item>"
+        } > "$item"
+        # Before the first item, newest first, or before </channel> when
+        # there's none; indented as the line it goes before, or one deeper
+        # than </channel>.
+        updated=$(mktemp "$RUNNER_TEMP/appcast.XXXXXX")
+        awk -v item="$item" '
+          function add(indent,   line) {
+            while ((getline line < item) > 0) print indent line
+            close(item)
+            print ""
+            added = 1
+          }
+          !added && /^[ \t]*<item[ >]/ { match($0, /^[ \t]*/); add(substr($0, 1, RLENGTH)) }
+          !added && /^[ \t]*<\/channel>/ { match($0, /^[ \t]*/); add(substr($0, 1, RLENGTH) "    ") }
+          { print }
+          END { if (!added) exit 1 }
+        ' "$APPCAST" > "$updated" || {
+          echo "::error::$APPCAST has no <item> or </channel> line to add the item before."
+          exit 1
+        }
+        if ! python3 -I - "$updated" <<'PY'; then
+        import sys
+        import xml.etree.ElementTree as ET
+        try:
+            ET.parse(sys.argv[1])
+        except ET.ParseError as error:
+            sys.exit(f"Not well-formed: {error}")
+        PY
+          echo "::error::$APPCAST wouldn't be well-formed XML with the item, so it's left as it was."
+          exit 1
+        fi
+        cat "$updated" > "$APPCAST"
+        echo "Added to $APPCAST: $title"
+        {
+          echo "title=$title"
+          echo "shown=$shown"
+        } >> "$GITHUB_OUTPUT"
+
+    # If the branch moved since it was checked out, the commit goes on top.
+    - name: Commit and push it
+      id: commit
+      if: inputs.commit == 'true'
+      shell: bash
+      env:
+        APPCAST: ${{ inputs.appcast }}
+        MESSAGE: ${{ inputs.message }}
+        SHOWN: ${{ steps.item.outputs.shown }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: |
+        cd "$(dirname "$APPCAST")"
+        appcast=$(basename "$APPCAST")
+        if ! branch=$(git symbolic-ref --quiet --short HEAD); then
+          echo "::error::No branch is checked out to commit the appcast to: check one out, as actions/checkout does with ref: main."
+          exit 1
+        fi
+        git add -- "$appcast"
+        git commit --quiet -m "${MESSAGE:-Version $SHOWN in the appcast}"
+        # The token from the environment, never in an argument.
+        # shellcheck disable=SC2016
+        auth=(-c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f')
+        for attempt in 1 2 3; do
+          if git "${auth[@]}" push --quiet origin "HEAD:refs/heads/$branch"; then
+            echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "Pushed to $branch: $(git log -1 --format='%h %s')"
+            exit 0
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "$branch moved; putting the commit on top of it."
+            git "${auth[@]}" pull --quiet --rebase origin "$branch"
+          fi
+        done
+        echo "::error::Couldn't push the appcast to $branch."
+        exit 1

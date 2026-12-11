@@ -353,3 +353,283 @@ jobs:
           test "$SOME" = failure
           test "$NONE_REQUIRED" = failure
           test "$A_VALUE" = failure
+
+  # A throwaway EdDSA key signs a stand-in update, checked with apps that
+  # have its public key, another key, or none.
+  sparkle-sign:
+    name: Sparkle sign
+    needs: zizmor
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: A throwaway key, an update and apps
+        id: setup
+        run: |
+          cat > "$RUNNER_TEMP/keygen.swift" << 'SWIFT'
+          import CryptoKit
+          let key = Curve25519.Signing.PrivateKey()
+          print(key.rawRepresentation.base64EncodedString())
+          print(key.publicKey.rawRepresentation.base64EncodedString())
+          SWIFT
+          swift "$RUNNER_TEMP/keygen.swift" > "$RUNNER_TEMP/key"
+          swift "$RUNNER_TEMP/keygen.swift" > "$RUNNER_TEMP/other"
+          private_key=$(sed -n 1p "$RUNNER_TEMP/key")
+          echo "::add-mask::$private_key"
+          head -c 1000000 /dev/urandom > "$RUNNER_TEMP/Test.dmg"
+          app() {
+            mkdir -p "$RUNNER_TEMP/$1/Contents"
+            plist="$RUNNER_TEMP/$1/Contents/Info.plist"
+            /usr/libexec/PlistBuddy \
+              -c 'Add :CFBundleVersion string 42' \
+              -c 'Add :CFBundleShortVersionString string 1.2.3' \
+              -c 'Add :LSMinimumSystemVersion string 15.0' "$plist"
+            if [ -n "$2" ]; then
+              /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $2" "$plist"
+            fi
+          }
+          app Test.app "$(sed -n 2p "$RUNNER_TEMP/key")"
+          app Other.app "$(sed -n 2p "$RUNNER_TEMP/other")"
+          app NoKey.app ""
+          echo "private-key=$private_key" >> "$GITHUB_OUTPUT"
+
+      - name: Signed and checked with the app
+        id: signed
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: ${{ steps.setup.outputs.private-key }}
+          app: ${{ runner.temp }}/Test.app
+
+      - name: Signed, with no app
+        id: no-app
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: ${{ steps.setup.outputs.private-key }}
+
+      # Each of these is to fail, and the last step checks that it did.
+      - name: An app with another key
+        id: other-key
+        continue-on-error: true
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: ${{ steps.setup.outputs.private-key }}
+          app: ${{ runner.temp }}/Other.app
+
+      - name: An app with no key
+        id: no-key
+        continue-on-error: true
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: ${{ steps.setup.outputs.private-key }}
+          app: ${{ runner.temp }}/NoKey.app
+
+      - name: An empty private key
+        id: empty-key
+        continue-on-error: true
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: ""
+
+      - name: Not a private key
+        id: not-a-key
+        continue-on-error: true
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Test.dmg
+          private-key: not a key
+
+      - name: Nothing to sign
+        id: nothing
+        continue-on-error: true
+        uses: $/sparkle-sign
+        with:
+          path: ${{ runner.temp }}/Missing.dmg
+          private-key: ${{ steps.setup.outputs.private-key }}
+
+      - name: Each did what it should
+        env:
+          SIGNATURE: ${{ steps.signed.outputs.signature }}
+          LENGTH: ${{ steps.signed.outputs.length }}
+          VERSION: ${{ steps.signed.outputs.version }}
+          SHORT_VERSION: ${{ steps.signed.outputs.short-version }}
+          MINIMUM_SYSTEM_VERSION: ${{ steps.signed.outputs.minimum-system-version }}
+          NO_APP_SIGNATURE: ${{ steps.no-app.outputs.signature }}
+          NO_APP_VERSION: ${{ steps.no-app.outputs.version }}
+          OTHER_KEY: ${{ steps.other-key.outcome }}
+          NO_KEY: ${{ steps.no-key.outcome }}
+          EMPTY_KEY: ${{ steps.empty-key.outcome }}
+          NOT_A_KEY: ${{ steps.not-a-key.outcome }}
+          NOTHING: ${{ steps.nothing.outcome }}
+        run: |
+          test -n "$SIGNATURE"
+          test "$NO_APP_SIGNATURE" = "$SIGNATURE"
+          test "$LENGTH" = 1000000
+          test "$VERSION" = 42
+          test "$SHORT_VERSION" = 1.2.3
+          test "$MINIMUM_SYSTEM_VERSION" = 15.0
+          test -z "$NO_APP_VERSION"
+          test "$OTHER_KEY" = failure
+          test "$NO_KEY" = failure
+          test "$EMPTY_KEY" = failure
+          test "$NOT_A_KEY" = failure
+          test "$NOTHING" = failure
+
+  # A repository of its own, its origin a bare one beside it, so the
+  # appcast is committed and pushed as a release's is, after main moved.
+  sparkle-appcast:
+    name: Sparkle appcast (${{ matrix.runner }})
+    needs: zizmor
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: A repository with an appcast, its origin, and main moved there
+        run: |
+          cd "$RUNNER_TEMP"
+          commit() { git -c user.name=Test -c user.email=test@example.com commit -q "$@"; }
+          git init -q --bare origin.git
+          git init -q -b main work
+          mkdir work/docs
+          cat > work/docs/appcast.xml << 'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                  <title>Test</title>
+                  <item>
+                      <title>Version 1.0</title>
+                      <sparkle:version>10</sparkle:version>
+                      <enclosure url="https://example.com/1.0.dmg" sparkle:edSignature="MA==" length="1" type="application/octet-stream" />
+                  </item>
+              </channel>
+          </rss>
+          XML
+          cat > empty.xml << 'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                  <title>Empty</title>
+              </channel>
+          </rss>
+          XML
+          echo 1 > work/version.txt
+          git -C work add .
+          (cd work && commit -m Start)
+          git -C work remote add origin ../origin.git
+          git -C work push -q origin main
+          git clone -q -b main origin.git other
+          echo moved > other/moved.txt
+          git -C other add moved.txt
+          (cd other && commit -m Moved)
+          git -C other push -q origin main
+          echo 2 > work/version.txt
+          git -C work add version.txt
+
+      - name: Version 1.1, committed and pushed
+        id: added
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/work/docs/appcast.xml
+          url: https://example.com/download?version=1.1&format=dmg
+          signature: c2lnbmF0dXJl
+          length: "1234"
+          version: "11"
+          short-version: "1.1"
+          minimum-system-version: "26.0"
+
+      - name: An appcast with no item yet, not committed
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/empty.xml
+          url: https://example.com/1.0.dmg
+          signature: MA==
+          length: "1"
+          version: "1"
+          commit: "false"
+
+      # Each of these is to fail, and the last step checks that it did.
+      - name: Version 1.1 again
+        id: again
+        continue-on-error: true
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/work/docs/appcast.xml
+          url: https://example.com/1.1.dmg
+          signature: MA==
+          length: "1"
+          version: "11"
+          commit: "false"
+
+      - name: No appcast
+        id: missing
+        continue-on-error: true
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/missing.xml
+          url: https://example.com/1.2.dmg
+          signature: MA==
+          length: "1"
+          version: "12"
+          commit: "false"
+
+      - name: Not a length
+        id: not-a-length
+        continue-on-error: true
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/work/docs/appcast.xml
+          url: https://example.com/1.2.dmg
+          signature: MA==
+          length: 1 MB
+          version: "12"
+          commit: "false"
+
+      - name: Each did what it should
+        env:
+          COMMIT: ${{ steps.added.outputs.commit }}
+          AGAIN: ${{ steps.again.outcome }}
+          MISSING: ${{ steps.missing.outcome }}
+          NOT_A_LENGTH: ${{ steps.not-a-length.outcome }}
+        run: |
+          cd "$RUNNER_TEMP"
+          test "$COMMIT" = "$(git -C origin.git rev-parse main)"
+          test "$(git -C origin.git log -1 --format=%s main)" = "Version 1.1 in the appcast"
+          test "$(git -C origin.git log -1 --format=%an main)" = "github-actions[bot]"
+          test "$(git -C origin.git show --name-only --format= main | sort | tr '\n' ' ')" = "docs/appcast.xml version.txt "
+          test "$(git -C origin.git log --format=%s main | tr '\n' ' ')" = "Version 1.1 in the appcast Moved Start "
+          git -C origin.git show main:docs/appcast.xml > pushed.xml
+          python3 -I - pushed.xml empty.xml << 'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+
+
+          def items(path):
+              return ET.parse(path).getroot().findall("channel/item")
+
+
+          pushed = items(sys.argv[1])
+          assert [i.findtext(SPARKLE + "version") for i in pushed] == ["11", "10"]
+          new = pushed[0]
+          assert new.findtext("title") == "Version 1.1"
+          assert new.findtext(SPARKLE + "shortVersionString") == "1.1"
+          assert new.findtext(SPARKLE + "minimumSystemVersion") == "26.0"
+          assert new.findtext("pubDate").endswith(" +0000")
+          enclosure = new.find("enclosure")
+          assert enclosure.get("url") == "https://example.com/download?version=1.1&format=dmg"
+          assert enclosure.get(SPARKLE + "edSignature") == "c2lnbmF0dXJl"
+          assert enclosure.get("length") == "1234"
+          empty = items(sys.argv[2])
+          assert [i.findtext(SPARKLE + "version") for i in empty] == ["1"]
+          assert empty[0].find(SPARKLE + "shortVersionString") is None
+          PY
+          test "$AGAIN" = failure
+          test "$MISSING" = failure
+          test "$NOT_A_LENGTH" = failure

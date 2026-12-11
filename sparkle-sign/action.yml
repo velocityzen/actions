@@ -1,0 +1,123 @@
+name: Sparkle sign
+description: >-
+  Signs an update for Sparkle with its EdDSA key, with sign_update from a
+  pinned Sparkle release whose archive is checked. Given the app, it checks
+  the signature with the app's SUPublicEDKey, so a key the app doesn't have
+  fails the release rather than every update, and outputs the app's versions
+  and the oldest macOS it runs on, for the appcast.
+inputs:
+  path:
+    description: The update as it ships, stapled; a .dmg, .zip or .tar.*.
+    required: true
+  private-key:
+    description: >-
+      The private EdDSA key, as generate_keys -x exports it, in base64.
+    required: true
+  app:
+    description: >-
+      The app the update holds, its Info.plist with SUPublicEDKey; empty
+      skips the check and leaves the app's outputs empty.
+    default: ""
+outputs:
+  signature:
+    description: The update's EdDSA signature, the enclosure's sparkle:edSignature.
+    value: ${{ steps.sign.outputs.signature }}
+  length:
+    description: The update's size in bytes, the enclosure's length.
+    value: ${{ steps.sign.outputs.length }}
+  version:
+    description: The app's CFBundleVersion, the item's sparkle:version.
+    value: ${{ steps.app.outputs.version }}
+  short-version:
+    description: The app's CFBundleShortVersionString.
+    value: ${{ steps.app.outputs.short-version }}
+  minimum-system-version:
+    description: The app's LSMinimumSystemVersion.
+    value: ${{ steps.app.outputs.minimum-system-version }}
+runs:
+  using: composite
+  steps:
+    # Once a job, however many updates it signs.
+    - name: Sparkle's tools
+      id: tools
+      shell: bash
+      env:
+        SPARKLE_VERSION: 2.10.1
+        SPARKLE_SHA256: 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+      run: |
+        if [ "$RUNNER_OS" != macOS ]; then
+          echo "::error::sign_update is macOS's; this runner is $RUNNER_OS."
+          exit 1
+        fi
+        tools="$RUNNER_TEMP/sparkle-$SPARKLE_VERSION"
+        if [ ! -x "$tools/bin/sign_update" ]; then
+          archive="$RUNNER_TEMP/sparkle-$SPARKLE_VERSION.tar.xz"
+          curl -fsSL --retry 5 -o "$archive" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+          echo "$SPARKLE_SHA256  $archive" | shasum -a 256 -c
+          mkdir -p "$tools"
+          tar -xf "$archive" -C "$tools"
+          rm "$archive"
+        fi
+        echo "sign-update=$tools/bin/sign_update" >> "$GITHUB_OUTPUT"
+
+    - name: Sign the update
+      id: sign
+      shell: bash
+      env:
+        SIGN_UPDATE: ${{ steps.tools.outputs.sign-update }}
+        UPDATE: ${{ inputs.path }}
+        SPARKLE_PRIVATE_KEY: ${{ inputs.private-key }}
+      run: |
+        if [ ! -f "$UPDATE" ]; then
+          echo "::error::There's no update at $UPDATE to sign."
+          exit 1
+        fi
+        if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+          echo "::error::private-key is empty: generate_keys -x key && gh secret set SPARKLE_PRIVATE_KEY < key"
+          exit 1
+        fi
+        # The key on standard input, never in an argument.
+        if ! signature=$(printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$SIGN_UPDATE" --ed-key-file - -p "$UPDATE"); then
+          echo "::error::sign_update couldn't sign $UPDATE: private-key isn't a key generate_keys -x exported."
+          exit 1
+        fi
+        {
+          echo "signature=$signature"
+          echo "length=$(stat -f %z "$UPDATE")"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Check the signature with the app's public key
+      id: app
+      if: inputs.app != ''
+      shell: bash
+      env:
+        APP: ${{ inputs.app }}
+        UPDATE: ${{ inputs.path }}
+        SIGNATURE: ${{ steps.sign.outputs.signature }}
+      run: |
+        plist="$APP/Contents/Info.plist"
+        if [ ! -f "$plist" ]; then
+          echo "::error::There's no app at $APP: no $plist."
+          exit 1
+        fi
+        value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2> /dev/null || true; }
+        public_key=$(value SUPublicEDKey)
+        if [ -z "$public_key" ]; then
+          echo "::error::$APP has no SUPublicEDKey, so Sparkle would take no update for it."
+          exit 1
+        fi
+        if ! swift "$GITHUB_ACTION_PATH/check.swift" "$public_key" "$UPDATE" "$SIGNATURE"; then
+          echo "::error::The signature doesn't check with $APP's SUPublicEDKey: private-key isn't its key, so no copy would take the update."
+          exit 1
+        fi
+        version=$(value CFBundleVersion)
+        if [ -z "$version" ]; then
+          echo "::error::$APP has no CFBundleVersion, which Sparkle compares versions by."
+          exit 1
+        fi
+        {
+          echo "version=$version"
+          echo "short-version=$(value CFBundleShortVersionString)"
+          echo "minimum-system-version=$(value LSMinimumSystemVersion)"
+        } >> "$GITHUB_OUTPUT"
