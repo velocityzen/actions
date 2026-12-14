@@ -479,7 +479,9 @@ jobs:
           test "$NOTHING" = failure
 
   # A repository of its own, its origin a bare one beside it, so the
-  # appcast is committed and pushed as a release's is, after main moved.
+  # appcast is committed and pushed as a release's is, after main moved. Its
+  # release notes have Markdown that an indent would change, and "]]>",
+  # which would end their CDATA section early if it were not split.
   sparkle-appcast:
     name: Sparkle appcast (${{ matrix.runner }})
     needs: zizmor
@@ -518,6 +520,21 @@ jobs:
               </channel>
           </rss>
           XML
+          cat > notes.md << 'MD'
+          # What is new in Test 1.1
+
+          ## ✨ New features
+
+          - A `<tag>` & an entity, &amp;, as they are
+          - A list:
+              - four spaces in, which stay
+          - The end of a CDATA section, ]]>, in a line
+          ]]> at the start of a line
+          ]]></description>
+          ]]]]>
+          <item>
+          MD
+          printf '  \n\n' > blank.md
           echo 1 > work/version.txt
           git -C work add .
           (cd work && commit -m Start)
@@ -542,6 +559,7 @@ jobs:
           version: "11"
           short-version: "1.1"
           minimum-system-version: "26.0"
+          release-notes: ${{ runner.temp }}/notes.md
 
       - name: An appcast with no item yet, not committed
         uses: $/sparkle-appcast
@@ -590,12 +608,40 @@ jobs:
           version: "12"
           commit: "false"
 
+      - name: No release notes file
+        id: no-notes
+        continue-on-error: true
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/work/docs/appcast.xml
+          url: https://example.com/1.2.dmg
+          signature: MA==
+          length: "1"
+          version: "12"
+          release-notes: ${{ runner.temp }}/missing.md
+          commit: "false"
+
+      - name: Blank release notes
+        id: blank-notes
+        continue-on-error: true
+        uses: $/sparkle-appcast
+        with:
+          appcast: ${{ runner.temp }}/work/docs/appcast.xml
+          url: https://example.com/1.2.dmg
+          signature: MA==
+          length: "1"
+          version: "12"
+          release-notes: ${{ runner.temp }}/blank.md
+          commit: "false"
+
       - name: Each did what it should
         env:
           COMMIT: ${{ steps.added.outputs.commit }}
           AGAIN: ${{ steps.again.outcome }}
           MISSING: ${{ steps.missing.outcome }}
           NOT_A_LENGTH: ${{ steps.not-a-length.outcome }}
+          NO_NOTES: ${{ steps.no-notes.outcome }}
+          BLANK_NOTES: ${{ steps.blank-notes.outcome }}
         run: |
           cd "$RUNNER_TEMP"
           test "$COMMIT" = "$(git -C origin.git rev-parse main)"
@@ -604,7 +650,7 @@ jobs:
           test "$(git -C origin.git show --name-only --format= main | sort | tr '\n' ' ')" = "docs/appcast.xml version.txt "
           test "$(git -C origin.git log --format=%s main | tr '\n' ' ')" = "Version 1.1 in the appcast Moved Start "
           git -C origin.git show main:docs/appcast.xml > pushed.xml
-          python3 -I - pushed.xml empty.xml << 'PY'
+          python3 -I - pushed.xml empty.xml notes.md << 'PY'
           import sys
           import xml.etree.ElementTree as ET
 
@@ -626,10 +672,23 @@ jobs:
           assert enclosure.get("url") == "https://example.com/download?version=1.1&format=dmg"
           assert enclosure.get(SPARKLE + "edSignature") == "c2lnbmF0dXJl"
           assert enclosure.get("length") == "1234"
+          # The notes' text exactly, between the line that opens the CDATA
+          # section and the line that ends it.
+          with open(sys.argv[3], encoding="utf-8") as file:
+              notes = file.read()
+          description = new.find("description")
+          assert description.get(SPARKLE + "format") == "markdown"
+          assert description.text == "\n" + notes.rstrip("\n") + "\n", repr(description.text)
+          assert pushed[1].find("description") is None
           empty = items(sys.argv[2])
           assert [i.findtext(SPARKLE + "version") for i in empty] == ["1"]
           assert empty[0].find(SPARKLE + "shortVersionString") is None
+          assert empty[0].find("description") is None
           PY
           test "$AGAIN" = failure
           test "$MISSING" = failure
           test "$NOT_A_LENGTH" = failure
+          test "$NO_NOTES" = failure
+          test "$BLANK_NOTES" = failure
+          # The failed steps left the appcast as it was pushed.
+          cmp work/docs/appcast.xml pushed.xml

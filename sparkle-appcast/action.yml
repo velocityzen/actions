@@ -1,7 +1,8 @@
 name: Sparkle appcast
 description: >-
-  Adds an update's item to a Sparkle appcast, newest first, and commits and
-  pushes it to the branch checked out, with anything earlier steps staged.
+  Adds an update's item to a Sparkle appcast, newest first, with its release
+  notes when given, and commits and pushes it to the branch checked out,
+  with anything earlier steps staged.
   A version the appcast lists already is an error, as is an appcast that
   isn't well-formed once the item is in.
 inputs:
@@ -28,6 +29,12 @@ inputs:
     default: ""
   title:
     description: The item's title; "Version <short-version>" otherwise.
+    default: ""
+  release-notes:
+    description: >-
+      A Markdown file, such as release.md, whose text is the item's
+      description, the release notes for the update window. Empty adds no
+      description.
     default: ""
   commit:
     description: >-
@@ -59,6 +66,7 @@ runs:
         SHORT_VERSION: ${{ inputs.short-version }}
         MINIMUM_SYSTEM_VERSION: ${{ inputs.minimum-system-version }}
         TITLE: ${{ inputs.title }}
+        RELEASE_NOTES: ${{ inputs.release-notes }}
       run: |
         if [ ! -f "$APPCAST" ]; then
           echo "::error::There's no appcast at $APPCAST."
@@ -74,6 +82,21 @@ runs:
         if ! [[ "$LENGTH" =~ ^[0-9]+$ ]]; then
           echo "::error::length is the update's size in bytes, not \"$LENGTH\"."
           exit 1
+        fi
+        if [ -n "$RELEASE_NOTES" ]; then
+          if [ ! -f "$RELEASE_NOTES" ]; then
+            echo "::error::There is no release notes file at $RELEASE_NOTES."
+            exit 1
+          fi
+          notes=$(cat "$RELEASE_NOTES")
+          if [ -z "${notes//[[:space:]]/}" ]; then
+            echo "::error::The release notes in $RELEASE_NOTES are blank."
+            exit 1
+          fi
+          # The notes go in a CDATA section, which a "]]>" in them would
+          # end early. So each one is split across two sections: "]]" ends
+          # the first, and the next starts with ">".
+          notes=$(sed 's/]]>/]]]]><![CDATA[>/g' < "$RELEASE_NOTES")
         fi
         escape() {
           local s=${1//&/&amp;}
@@ -100,6 +123,11 @@ runs:
           if [ -n "$MINIMUM_SYSTEM_VERSION" ]; then
             echo "    <sparkle:minimumSystemVersion>$(escape "$MINIMUM_SYSTEM_VERSION")</sparkle:minimumSystemVersion>"
           fi
+          if [ -n "$RELEASE_NOTES" ]; then
+            echo "    <description sparkle:format=\"markdown\"><![CDATA["
+            printf '%s\n' "$notes"
+            echo "]]></description>"
+          fi
           echo "    <enclosure"
           echo "        url=\"$(escape "$URL")\""
           echo "        sparkle:edSignature=\"$(escape "$SIGNATURE")\""
@@ -109,11 +137,22 @@ runs:
         } > "$item"
         # Before the first item, newest first, or before </channel> when
         # there's none; indented as the line it goes before, or one deeper
-        # than </channel>.
+        # than </channel>. The release notes' lines in their CDATA section,
+        # and the line that ends it, get no indent, because an indent would
+        # change their Markdown.
         updated=$(mktemp "$RUNNER_TEMP/appcast.XXXXXX")
         awk -v item="$item" '
-          function add(indent,   line) {
-            while ((getline line < item) > 0) print indent line
+          function add(indent,   line, notes) {
+            notes = 0
+            while ((getline line < item) > 0) {
+              if (notes) {
+                print line
+                if (line == "]]></description>") notes = 0
+              } else {
+                print indent line
+                if (line ~ /<!\[CDATA\[$/) notes = 1
+              }
+            }
             close(item)
             print ""
             added = 1
@@ -139,6 +178,9 @@ runs:
         fi
         cat "$updated" > "$APPCAST"
         echo "Added to $APPCAST: $title"
+        if [ -n "$RELEASE_NOTES" ]; then
+          echo "Its release notes are from $RELEASE_NOTES."
+        fi
         {
           echo "title=$title"
           echo "shown=$shown"
