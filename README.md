@@ -4,7 +4,7 @@ GitHub Actions shared by velocityzen's apps and packages. Pin each by
 commit, as every action is pinned:
 
 ```yaml
-uses: velocityzen/actions/notarize@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+uses: velocityzen/actions/notarize@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
 ```
 
 ## Swift
@@ -20,10 +20,10 @@ uses: velocityzen/actions/notarize@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1
   toolchain's exact version.
 
 ```yaml
-- uses: velocityzen/actions/setup-swift@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+- uses: velocityzen/actions/setup-swift@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     swift-version: "6.4"
-- uses: velocityzen/actions/swift-test@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+- uses: velocityzen/actions/swift-test@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     arguments: --parallel
 ```
@@ -43,7 +43,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
     with:
       arguments: --filter PropertyTests
       scale: "20"
@@ -87,7 +87,7 @@ gh secret set NOTARY_ISSUER
 
 ```yaml
 - id: secrets
-  uses: velocityzen/actions/signing-secrets@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+  uses: velocityzen/actions/signing-secrets@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     developer-id-p12: ${{ secrets.DEVELOPER_ID_P12 != '' }}
     developer-id-p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD != '' }}
@@ -100,17 +100,17 @@ In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 
 ```yaml
 - id: keychain
-  uses: velocityzen/actions/macos-keychain@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+  uses: velocityzen/actions/macos-keychain@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     p12: ${{ secrets.DEVELOPER_ID_P12 }}
     password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-- uses: velocityzen/actions/codesign@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+- uses: velocityzen/actions/codesign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     paths: bin/runners
     identity: ${{ steps.keychain.outputs.identity }}
     keychain: ${{ steps.keychain.outputs.keychain }}
     identifier: com.2dubs.runners
-- uses: velocityzen/actions/notarize@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+- uses: velocityzen/actions/notarize@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     path: bin/runners
     key: ${{ secrets.NOTARY_KEY }}
@@ -134,12 +134,12 @@ The app's and background's paths can't have a space yet.
 
 ```yaml
 - id: dmg
-  uses: velocityzen/actions/dmg@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+  uses: velocityzen/actions/dmg@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     app: build/Plays.app
     background: resources/macos/dmg-background.tiff
     icon-size: "128"
-- uses: velocityzen/actions/codesign@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+- uses: velocityzen/actions/codesign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   with:
     paths: ${{ steps.dmg.outputs.path }}
     identity: ${{ steps.keychain.outputs.identity }}
@@ -166,12 +166,12 @@ steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       persist-credentials: false
-  - uses: velocityzen/actions/release-notes@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+  - uses: velocityzen/actions/release-notes@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
       path: dist
       merge-multiple: true
-  - uses: velocityzen/actions/github-release@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+  - uses: velocityzen/actions/github-release@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
     with:
       tag: ${{ github.ref_name }}
       files: dist/*
@@ -189,6 +189,10 @@ steps:
   (`docs/appcast.xml`), newest first, then commits and pushes it to the
   branch checked out, with anything staged, on top if the branch moved. A
   version listed already is an error. The job needs `contents: write`.
+  `release-notes` is a Markdown file, such as `release.md`. Its text goes
+  in the item as `<description sparkle:format="markdown">`, the release
+  notes for the update window. A `]]>` in the notes is split, so it cannot
+  end their CDATA section early.
 
 The key stays in the login keychain, where Sparkle's `generate_keys` puts
 it; its private half is the `SPARKLE_PRIVATE_KEY` secret:
@@ -208,7 +212,7 @@ build:
   steps:
     # … once the DMG is notarized:
     - id: sparkle
-      uses: velocityzen/actions/sparkle-sign@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+      uses: velocityzen/actions/sparkle-sign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
       with:
         path: ${{ steps.dmg.outputs.path }}
         private-key: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -218,12 +222,14 @@ publish:
   permissions:
     contents: write
   steps:
+    # … in the tag's checkout, before github-release removes release.md:
+    - run: cp release.md "$RUNNER_TEMP/release.md"
     # … once released:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         ref: main
         persist-credentials: false
-    - uses: velocityzen/actions/sparkle-appcast@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+    - uses: velocityzen/actions/sparkle-appcast@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
       with:
         url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/App.dmg
         signature: ${{ needs.build.outputs.signature }}
@@ -231,7 +237,12 @@ publish:
         version: ${{ needs.build.outputs.version }}
         short-version: ${{ needs.build.outputs.short-version }}
         minimum-system-version: ${{ needs.build.outputs.minimum-system-version }}
+        release-notes: ${{ runner.temp }}/release.md
 ```
+
+Copy `release.md` out of the workspace before the checkout of main. That
+checkout replaces the workspace, and main has no `release.md` after
+`github-release` removes it with `remove-notes: "true"`.
 
 ## zizmor
 
@@ -241,7 +252,7 @@ audits the workflows and actions, and its findings fail the job.
 ```yaml
 jobs:
   zizmor:
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@a06f4001ffd9dd8850eb302e04a6c1d886bfd519 # v1.2.0
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
   build:
     needs: zizmor
 ```
