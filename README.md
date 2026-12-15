@@ -4,7 +4,7 @@ GitHub Actions shared by velocityzen's apps and packages. Pin each by
 commit, as every action is pinned:
 
 ```yaml
-uses: velocityzen/actions/notarize@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
 ```
 
 ## Swift
@@ -20,10 +20,10 @@ uses: velocityzen/actions/notarize@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1
   toolchain's exact version.
 
 ```yaml
-- uses: velocityzen/actions/setup-swift@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+- uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     swift-version: "6.4"
-- uses: velocityzen/actions/swift-test@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+- uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     arguments: --parallel
 ```
@@ -43,7 +43,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
     with:
       arguments: --filter PropertyTests
       scale: "20"
@@ -87,7 +87,7 @@ gh secret set NOTARY_ISSUER
 
 ```yaml
 - id: secrets
-  uses: velocityzen/actions/signing-secrets@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+  uses: velocityzen/actions/signing-secrets@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     developer-id-p12: ${{ secrets.DEVELOPER_ID_P12 != '' }}
     developer-id-p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD != '' }}
@@ -100,17 +100,17 @@ In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 
 ```yaml
 - id: keychain
-  uses: velocityzen/actions/macos-keychain@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+  uses: velocityzen/actions/macos-keychain@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     p12: ${{ secrets.DEVELOPER_ID_P12 }}
     password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-- uses: velocityzen/actions/codesign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+- uses: velocityzen/actions/codesign@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     paths: bin/runners
     identity: ${{ steps.keychain.outputs.identity }}
     keychain: ${{ steps.keychain.outputs.keychain }}
     identifier: com.2dubs.runners
-- uses: velocityzen/actions/notarize@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+- uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     path: bin/runners
     key: ${{ secrets.NOTARY_KEY }}
@@ -139,13 +139,13 @@ such as a tag's, and empty keeps the project's. `export-options` takes an
 
 ```yaml
 - id: app
-  uses: velocityzen/actions/xcode-archive@<pin> # v1.4.0
+  uses: velocityzen/actions/xcode-archive@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     project: Wool.xcodeproj
     scheme: Wool
     team-id: AEYF632Y3N
     version: ${{ github.event_name == 'push' && github.ref_name || '' }}
-- uses: velocityzen/actions/notarize@<pin> # v1.4.0
+- uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     path: ${{ steps.app.outputs.app }}
     key: ${{ secrets.NOTARY_KEY }}
@@ -162,12 +162,12 @@ The app's and background's paths can't have a space yet.
 
 ```yaml
 - id: dmg
-  uses: velocityzen/actions/dmg@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+  uses: velocityzen/actions/dmg@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     app: build/Plays.app
     background: resources/macos/dmg-background.tiff
     icon-size: "128"
-- uses: velocityzen/actions/codesign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+- uses: velocityzen/actions/codesign@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   with:
     paths: ${{ steps.dmg.outputs.path }}
     identity: ${{ steps.keychain.outputs.identity }}
@@ -194,12 +194,12 @@ steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       persist-credentials: false
-  - uses: velocityzen/actions/release-notes@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+  - uses: velocityzen/actions/release-notes@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
       path: dist
       merge-multiple: true
-  - uses: velocityzen/actions/github-release@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+  - uses: velocityzen/actions/github-release@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
     with:
       tag: ${{ github.ref_name }}
       files: dist/*
@@ -240,7 +240,7 @@ build:
   steps:
     # … once the DMG is notarized:
     - id: sparkle
-      uses: velocityzen/actions/sparkle-sign@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+      uses: velocityzen/actions/sparkle-sign@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
       with:
         path: ${{ steps.dmg.outputs.path }}
         private-key: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -257,7 +257,7 @@ publish:
       with:
         ref: main
         persist-credentials: false
-    - uses: velocityzen/actions/sparkle-appcast@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+    - uses: velocityzen/actions/sparkle-appcast@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
       with:
         url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/App.dmg
         signature: ${{ needs.build.outputs.signature }}
@@ -280,7 +280,7 @@ audits the workflows and actions, and its findings fail the job.
 ```yaml
 jobs:
   zizmor:
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@e70290b4c3e1652bc2a3fecee3c386303fc5c656 # v1.3.0
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
   build:
     needs: zizmor
 ```
