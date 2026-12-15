@@ -125,6 +125,34 @@ In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 Keep the secrets out of jobs that run the repository's code: sign in a job
 of its own that checks nothing out.
 
+### Xcode archive
+
+**`xcode-archive`** archives `scheme`'s app, signed with the Developer ID
+as it's built, and exports it for `developer-id`, as Product > Archive and
+Distribute App do. Run it after `macos-keychain`, so xcodebuild finds the
+identity. `version` sets `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`,
+such as a tag's, and empty keeps the project's. `export-options` takes an
+`ExportOptions.plist`, and empty writes one from `team-id`.
+`build-settings` adds settings, one `NAME=value` a line, and `clean:
+"true"` cleans first. It outputs `app`, the exported `.app`, and
+`archive`.
+
+```yaml
+- id: app
+  uses: velocityzen/actions/xcode-archive@<pin> # v1.4.0
+  with:
+    project: Wool.xcodeproj
+    scheme: Wool
+    team-id: AEYF632Y3N
+    version: ${{ github.event_name == 'push' && github.ref_name || '' }}
+- uses: velocityzen/actions/notarize@<pin> # v1.4.0
+  with:
+    path: ${{ steps.app.outputs.app }}
+    key: ${{ secrets.NOTARY_KEY }}
+    key-id: ${{ secrets.NOTARY_KEY_ID }}
+    issuer: ${{ secrets.NOTARY_ISSUER }}
+```
+
 ### DMG
 
 **`dmg`** makes an app's DMG with a pinned [dmgs](https://github.com/velocityzen/dmgs):

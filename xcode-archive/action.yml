@@ -1,0 +1,140 @@
+name: Xcode archive
+description: >-
+  Archives an Xcode scheme's app signed with a Developer ID as it's built,
+  and exports it for distribution outside the App Store, as Product >
+  Archive and Distribute App do. The app's versions can come from a tag.
+inputs:
+  project:
+    description: The .xcodeproj.
+    required: true
+  scheme:
+    description: The scheme that builds the app.
+    required: true
+  team-id:
+    description: >-
+      The Developer ID's team. It's every target's, the packages' too, as
+      manual signing needs a team for each target that it signs.
+    required: true
+  version:
+    description: >-
+      MARKETING_VERSION and CURRENT_PROJECT_VERSION, the version users see
+      and the build number Sparkle compares, such as 1.4.0. Empty keeps the
+      project's.
+    default: ""
+  configuration:
+    description: The build configuration.
+    default: Release
+  identity:
+    description: The signing identity, a name or a SHA-1 in a keychain xcodebuild searches.
+    default: Developer ID Application
+  export-options:
+    description: >-
+      An ExportOptions.plist. Empty writes one for developer-id with
+      team-id, manual signing and identity.
+    default: ""
+  build-settings:
+    description: More build settings for the archive, one NAME=value a line.
+    default: ""
+  clean:
+    description: '"true" runs xcodebuild clean first.'
+    default: "false"
+  path:
+    description: Where the archive and the export go. Empty is under the runner's temp folder.
+    default: ""
+outputs:
+  app:
+    description: The exported .app.
+    value: ${{ steps.export.outputs.app }}
+  archive:
+    description: The .xcarchive.
+    value: ${{ steps.archive.outputs.archive }}
+runs:
+  using: composite
+  steps:
+    - name: Archive
+      id: archive
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        SCHEME: ${{ inputs.scheme }}
+        TEAM_ID: ${{ inputs.team-id }}
+        VERSION: ${{ inputs.version }}
+        CONFIGURATION: ${{ inputs.configuration }}
+        IDENTITY: ${{ inputs.identity }}
+        BUILD_SETTINGS: ${{ inputs.build-settings }}
+        CLEAN: ${{ inputs.clean }}
+        OUT: ${{ inputs.path }}
+      run: |
+        if [ ! -d "$PROJECT" ]; then
+          echo "::error::There is no project at $PROJECT."
+          exit 1
+        fi
+        if [ -n "$VERSION" ] && ! grep -Eq '^[0-9]+(\.[0-9]+)*$' <<< "$VERSION"; then
+          echo "::error::$VERSION isn't a version, such as 1.4.0."
+          exit 1
+        fi
+        out=${OUT:-$RUNNER_TEMP/xcode-archive}
+        mkdir -p "$out"
+        settings=(
+          DEVELOPMENT_TEAM="$TEAM_ID"
+          CODE_SIGN_STYLE=Manual
+          CODE_SIGN_IDENTITY="$IDENTITY"
+          OTHER_CODE_SIGN_FLAGS=--timestamp
+        )
+        if [ -n "$VERSION" ]; then
+          settings+=(MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION")
+        fi
+        while IFS= read -r setting; do
+          if [ -z "$setting" ]; then continue; fi
+          if [[ "$setting" != *=* ]]; then
+            echo "::error::$setting isn't a NAME=value build setting."
+            exit 1
+          fi
+          settings+=("$setting")
+        done <<< "$BUILD_SETTINGS"
+        if [ "$CLEAN" = true ]; then
+          xcodebuild clean -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION"
+        fi
+        archive="$out/$SCHEME.xcarchive"
+        xcodebuild archive \
+          -project "$PROJECT" \
+          -scheme "$SCHEME" \
+          -configuration "$CONFIGURATION" \
+          -destination "generic/platform=macOS" \
+          -archivePath "$archive" \
+          "${settings[@]}"
+        echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+    - name: Export
+      id: export
+      shell: bash
+      env:
+        ARCHIVE: ${{ steps.archive.outputs.archive }}
+        TEAM_ID: ${{ inputs.team-id }}
+        IDENTITY: ${{ inputs.identity }}
+        EXPORT_OPTIONS: ${{ inputs.export-options }}
+      run: |
+        out=$(dirname "$ARCHIVE")
+        options=$EXPORT_OPTIONS
+        if [ -z "$options" ]; then
+          options="$out/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string developer-id "$options"
+          plutil -insert teamID -string "$TEAM_ID" "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert signingCertificate -string "$IDENTITY" "$options"
+        elif [ ! -f "$options" ]; then
+          echo "::error::There are no export options at $options."
+          exit 1
+        fi
+        xcodebuild -exportArchive \
+          -archivePath "$ARCHIVE" \
+          -exportPath "$out/export" \
+          -exportOptionsPlist "$options"
+        apps=("$out"/export/*.app)
+        if [ "${#apps[@]}" -ne 1 ] || [ ! -d "${apps[0]}" ]; then
+          echo "::error::The export holds no single .app."
+          exit 1
+        fi
+        codesign --verify --strict --deep "${apps[0]}"
+        echo "app=${apps[0]}" >> "$GITHUB_OUTPUT"

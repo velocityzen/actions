@@ -692,3 +692,56 @@ jobs:
           test "$BLANK_NOTES" = failure
           # The failed steps left the appcast as it was pushed.
           cmp work/docs/appcast.xml pushed.xml
+
+  # What xcode-archive refuses before it builds: archiving and exporting a
+  # real app needs a Developer ID that a runner here doesn't have.
+  xcode-archive:
+    name: xcode-archive
+    needs: zizmor
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: A project that isn't there
+        id: no-project
+        continue-on-error: true
+        uses: $/xcode-archive
+        with:
+          project: Nothing.xcodeproj
+          scheme: Nothing
+          team-id: TEST000000
+
+      - name: A version that isn't one
+        id: not-a-version
+        continue-on-error: true
+        uses: $/xcode-archive
+        with:
+          project: .
+          scheme: Nothing
+          team-id: TEST000000
+          version: v1
+
+      - name: A build setting that isn't one
+        id: not-a-setting
+        continue-on-error: true
+        uses: $/xcode-archive
+        with:
+          project: .
+          scheme: Nothing
+          team-id: TEST000000
+          build-settings: NOT_A_SETTING
+
+      - name: Each failed before it built
+        env:
+          NO_PROJECT: ${{ steps.no-project.outcome }}
+          NOT_A_VERSION: ${{ steps.not-a-version.outcome }}
+          NOT_A_SETTING: ${{ steps.not-a-setting.outcome }}
+        run: |
+          test "$NO_PROJECT" = failure
+          test "$NOT_A_VERSION" = failure
+          test "$NOT_A_SETTING" = failure
+          test ! -e "$RUNNER_TEMP/xcode-archive/Nothing.xcarchive"
