@@ -300,6 +300,91 @@ jobs:
       base: "0000000000000000000000000000000000000000"
       timeout-minutes: 30
 
+  npm-run:
+    name: npm run
+    needs: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .github/test-node-package
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: .github/test-node-package/package-lock.json
+
+      - run: npm ci
+
+      - uses: $/npm-run
+        with:
+          scripts: |
+            check
+            docs
+          unchanged-paths: docs
+          working-directory: .github/test-node-package
+
+      - name: A script that fails
+        id: fails
+        continue-on-error: true
+        uses: $/npm-run
+        with:
+          scripts: |
+            check
+            fail
+            check
+          working-directory: .github/test-node-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.fails.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: A script that changes docs
+        id: stale
+        continue-on-error: true
+        uses: $/npm-run
+        with:
+          scripts: docs:stale
+          unchanged-paths: docs
+          working-directory: .github/test-node-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.stale.outcome }}
+        run: test "$OUTCOME" = failure
+
+  # semver stands in for a peer dependency such as fp-ts: check:floor fails
+  # unless the floor job installed 7.0.0 over the lock file's.
+  node-ci:
+    name: Node CI
+    needs: zizmor
+    uses: $/.github/workflows/node-ci.yml
+    with:
+      working-directory: .github/test-node-package
+      scripts: |
+        check
+        docs
+      unchanged-paths: docs
+      peer-floor: semver@7.0.0
+      peer-floor-scripts: check:floor
+      timeout-minutes: 10
+
+  node-nightly:
+    name: Node nightly
+    needs: zizmor
+    uses: $/.github/workflows/node-nightly.yml
+    with:
+      working-directory: .github/test-node-package
+      scripts: check:nightly
+      timeout-minutes: 10
+
   # Nothing checked out: $/ finds the actions without it.
   signing-secrets:
     name: Signing secrets

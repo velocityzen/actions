@@ -1,0 +1,119 @@
+# Checks a Node package on every Node version it supports: npm ci, then its
+# npm scripts in order. It can also test the package against the oldest
+# versions its peer dependency ranges admit. The caller sets when, usually on
+# pushes and pull requests.
+name: Node CI
+
+on:
+  workflow_call:
+    inputs:
+      node-versions:
+        description: The Node versions, as a JSON array, e.g. '["22.x", "24.x"]'.
+        type: string
+        default: '["22.x", "24.x", "26.x"]'
+      scripts:
+        description: The npm scripts to run on each version, one a line, in order.
+        type: string
+        default: |
+          compile
+          format
+          lint
+          build
+          check:package
+          test
+      unchanged-paths:
+        description: >-
+          Paths, one a line, that the scripts must leave as committed, such as
+          a docs folder a script makes. Empty checks nothing.
+        type: string
+        default: ""
+      peer-floor:
+        description: >-
+          The oldest peer dependencies to test with, installed after npm ci
+          without saving, e.g. "fp-ts@2.16.0 io-ts@2.2.20". Empty skips it.
+        type: string
+        default: ""
+      peer-floor-node-version:
+        description: The Node version for the peer floor; the oldest supported, usually.
+        type: string
+        default: 22.x
+      peer-floor-scripts:
+        description: The npm scripts to run with the peer floor, one a line.
+        type: string
+        default: test
+      working-directory:
+        description: The package's folder.
+        type: string
+        default: .
+      timeout-minutes:
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ${{ fromJSON(inputs.node-versions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: npm ci
+        working-directory: ${{ inputs.working-directory }}
+        run: npm ci
+
+      - uses: $/npm-run
+        with:
+          scripts: ${{ inputs.scripts }}
+          unchanged-paths: ${{ inputs.unchanged-paths }}
+          working-directory: ${{ inputs.working-directory }}
+
+  peer-floor:
+    name: Peer floor (${{ inputs.peer-floor }})
+    if: inputs.peer-floor != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.peer-floor-node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: npm ci
+        working-directory: ${{ inputs.working-directory }}
+        run: npm ci
+
+      # Outside the lock file on purpose: the floor is older than what it
+      # locks. The caller names each version exactly, as a range would
+      # move.
+      - name: Install the peer floor
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PEERS: ${{ inputs.peer-floor }}
+        run: | # zizmor: ignore[adhoc-packages]
+          read -ra peers <<< "$PEERS"
+          npm install --no-save "${peers[@]}"
+
+      - uses: $/npm-run
+        with:
+          scripts: ${{ inputs.peer-floor-scripts }}
+          working-directory: ${{ inputs.working-directory }}

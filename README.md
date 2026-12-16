@@ -85,6 +85,83 @@ Its inputs: `swift-version`, `working-directory` (the benchmarks' package,
 `Benchmarks` by default), `base` (a commit or ref to compare with instead),
 `macos-runner`, `xcode` and `timeout-minutes`.
 
+## Node
+
+- **`npm-run`**: runs `scripts`, npm scripts one a line, in order, and stops
+  at the first that fails. `unchanged-paths` names paths the scripts must
+  leave as committed, such as a docs folder that a script makes. If the
+  scripts change one, the step fails.
+
+### CI
+
+A reusable workflow that runs `npm ci` and the package's scripts on each
+Node version, with read-only permissions and pinned actions:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  zizmor:
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@<pin> # v1.5.0
+  ci:
+    needs: zizmor
+    uses: velocityzen/actions/.github/workflows/node-ci.yml@<pin> # v1.5.0
+    with:
+      peer-floor: fp-ts@2.16.0 io-ts@2.2.20
+      peer-floor-scripts: test:unit
+```
+
+Its inputs:
+
+| Input | Default |
+|---|---|
+| `node-versions` | `["22.x", "24.x", "26.x"]` |
+| `scripts` | `compile`, `format`, `lint`, `build`, `check:package`, `test` |
+| `unchanged-paths` | none |
+| `peer-floor` | none, which skips the job |
+| `peer-floor-node-version` | `22.x` |
+| `peer-floor-scripts` | `test` |
+| `working-directory` | `.` |
+| `timeout-minutes` | `20` |
+
+The peer floor job installs the oldest peer dependencies over the lock
+file. Then it runs `peer-floor-scripts` once, on the oldest Node version.
+
+### Nightly runs
+
+A reusable workflow that runs the property tests with `PROPERTY_TESTS`
+set to `nightly`. The package's test setup reads it to use Hegel's
+randomized settings in place of the derandomized `ci` ones. The caller sets
+when:
+
+```yaml
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nightly:
+    uses: velocityzen/actions/.github/workflows/node-nightly.yml@<pin> # v1.5.0
+    with:
+      scripts: |
+        test:props
+        test:fuzz:nightly
+```
+
+Its inputs: `node-version` (`24.x`), `scripts` (`test:props`),
+`working-directory` and `timeout-minutes`. A script sets its other
+settings itself, such as `"test:fuzz:nightly": "FUZZ_CASES=3000 vitest run
+--project fuzz"`.
+
 ## Signing and notarizing on macOS
 
 The secrets, the same names in every repository:

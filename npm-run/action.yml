@@ -1,0 +1,67 @@
+name: npm run
+description: >-
+  Runs a package's npm scripts in order, each folded into a group of the log,
+  and stops at the first that fails. It can then check that the scripts left
+  some committed paths as they were, such as a generated docs folder.
+inputs:
+  scripts:
+    description: The scripts' names, one a line, e.g. "lint" and "test".
+    required: true
+  working-directory:
+    description: The package's folder.
+    default: .
+  unchanged-paths:
+    description: >-
+      Paths, one a line, that the scripts must leave as committed: a script
+      made them, and they must be up to date. Empty checks nothing.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: npm run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SCRIPTS: ${{ inputs.scripts }}
+      run: |
+        ran=0
+        while IFS= read -r script; do
+          script="${script#"${script%%[![:space:]]*}"}"
+          script="${script%"${script##*[![:space:]]}"}"
+          if [ -z "$script" ]; then continue; fi
+          echo "::group::npm run $script"
+          status=0
+          npm run "$script" || status=$?
+          echo "::endgroup::"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::npm run $script failed ($status); its output is in the group above."
+            exit "$status"
+          fi
+          echo "npm run $script passed."
+          ran=$((ran + 1))
+        done <<< "$SCRIPTS"
+        if [ "$ran" -eq 0 ]; then
+          echo "::error::scripts names no script."
+          exit 1
+        fi
+
+    - name: Check the paths are up to date
+      if: inputs.unchanged-paths != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PATHS: ${{ inputs.unchanged-paths }}
+      run: |
+        paths=()
+        while IFS= read -r path; do
+          path="${path#"${path%%[![:space:]]*}"}"
+          path="${path%"${path##*[![:space:]]}"}"
+          if [ -n "$path" ]; then paths+=("$path"); fi
+        done <<< "$PATHS"
+        changes=$(git status --porcelain -- "${paths[@]}")
+        if [ -n "$changes" ]; then
+          echo "$changes"
+          echo "::error::The scripts changed ${paths[*]}: run them, then commit what they make."
+          exit 1
+        fi
+        echo "The scripts left ${paths[*]} as committed."

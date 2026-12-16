@@ -1,0 +1,55 @@
+# Runs a Node package's property tests the long way, as a nightly run does:
+# PROPERTY_TESTS is "nightly", which the package's test setup reads to pick
+# Hegel's randomized nightly settings over the derandomized ci ones. The
+# caller sets when.
+name: Node nightly
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        type: string
+        default: 24.x
+      scripts:
+        description: >-
+          The npm scripts to run, one a line, in order. A script sets any
+          other settings it needs itself, e.g. "FUZZ_CASES=3000 vitest run".
+        type: string
+        default: test:props
+      working-directory:
+        description: The package's folder.
+        type: string
+        default: .
+      timeout-minutes:
+        type: number
+        default: 60
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    name: Node ${{ inputs.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      PROPERTY_TESTS: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: npm ci
+        working-directory: ${{ inputs.working-directory }}
+        run: npm ci
+
+      - uses: $/npm-run
+        with:
+          scripts: ${{ inputs.scripts }}
+          working-directory: ${{ inputs.working-directory }}
