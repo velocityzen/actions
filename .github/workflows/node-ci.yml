@@ -66,15 +66,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: $/setup-npm
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
-          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
-
-      - name: npm ci
-        working-directory: ${{ inputs.working-directory }}
-        run: npm ci
+          working-directory: ${{ inputs.working-directory }}
 
       - uses: $/npm-run
         with:
@@ -92,26 +87,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # The floor is outside the lock file on purpose: it is older than
+      # what the lock file has.
+      - uses: $/setup-npm
         with:
           node-version: ${{ inputs.peer-floor-node-version }}
-          cache: npm
-          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
-
-      - name: npm ci
-        working-directory: ${{ inputs.working-directory }}
-        run: npm ci
-
-      # Outside the lock file on purpose: the floor is older than what it
-      # locks. The caller names each version exactly, as a range would
-      # move.
-      - name: Install the peer floor
-        working-directory: ${{ inputs.working-directory }}
-        env:
-          PEERS: ${{ inputs.peer-floor }}
-        run: | # zizmor: ignore[adhoc-packages]
-          read -ra peers <<< "$PEERS"
-          npm install --no-save "${peers[@]}"
+          working-directory: ${{ inputs.working-directory }}
+          install: ${{ inputs.peer-floor }}
 
       - uses: $/npm-run
         with:

@@ -115,6 +115,9 @@ Its inputs: `swift-version`, `working-directory` (the benchmarks' package,
 
 ## Node
 
+- **`setup-npm`**: installs `node-version` with npm's cache, then runs
+  `npm ci`. `install` adds packages without saving them, such as the
+  oldest peer dependencies.
 - **`npm-run`**: runs `scripts`, npm scripts one a line, in order, and stops
   at the first that fails. `unchanged-paths` names paths the scripts must
   leave as committed, such as a docs folder that a script makes. If the
@@ -214,12 +217,16 @@ gh secret set NOTARY_ISSUER
   `"true"` when all five are set, `"false"` with a warning when none is,
   and some of them is an error, as is none with `required: "true"`. Pass
   whether each is set, never its value.
-- **`macos-keychain`**: imports the `.p12` into a keychain of its own;
-  outputs `keychain`, `identity` (its SHA-1) and `identity-name`.
+- **`macos-keychain`**: imports the `.p12` into a keychain of its own. It
+  outputs `keychain`, `identity` (its SHA-1) and `identity-name`. When the
+  job ends, passed or failed, it deletes the keychain.
 - **`codesign`**: signs `paths`, nested code first, with the hardened
-  runtime and a timestamp; `identifier` for a bare binary.
+  runtime and a timestamp. Set `identifier` for a bare binary. If you give
+  `notary-key`, `notary-key-id` and `notary-issuer`, it then notarizes the
+  last path, as `notarize` does.
 - **`notarize`**: notarizes a `.app`, `.dmg`, `.pkg`, `.zip` or bare binary
   with the API key, staples what can be stapled and checks Gatekeeper.
+  Use it for what you did not sign with `codesign` or `xcode-archive`.
 
 ```yaml
 - id: secrets
@@ -236,27 +243,25 @@ In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 
 ```yaml
 - id: keychain
-  uses: velocityzen/actions/macos-keychain@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+  uses: velocityzen/actions/macos-keychain@<pin> # v1.5.0
   with:
     p12: ${{ secrets.DEVELOPER_ID_P12 }}
     password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-- uses: velocityzen/actions/codesign@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+- uses: velocityzen/actions/codesign@<pin> # v1.5.0
   with:
     paths: bin/runners
     identity: ${{ steps.keychain.outputs.identity }}
     keychain: ${{ steps.keychain.outputs.keychain }}
     identifier: com.2dubs.runners
-- uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
-  with:
-    path: bin/runners
-    key: ${{ secrets.NOTARY_KEY }}
-    key-id: ${{ secrets.NOTARY_KEY_ID }}
-    issuer: ${{ secrets.NOTARY_ISSUER }}
-- if: always()
-  env:
-    KEYCHAIN: ${{ steps.keychain.outputs.keychain }}
-  run: if [ -n "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+    notary-key: ${{ secrets.NOTARY_KEY }}
+    notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
+    notary-issuer: ${{ secrets.NOTARY_ISSUER }}
 ```
+
+From v1.5.0, `macos-keychain` deletes the keychain itself, so the
+`security delete-keychain` step that older workflows have is not needed.
+If such a step stays, `macos-keychain` finds the keychain gone and does
+nothing.
 
 Keep the secrets out of jobs that run the repository's code: sign in a job
 of its own that checks nothing out.
@@ -270,45 +275,47 @@ identity. `version` sets `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`,
 such as a tag's, and empty keeps the project's. `export-options` takes an
 `ExportOptions.plist`, and empty writes one from `team-id`.
 `build-settings` adds settings, one `NAME=value` a line, and `clean:
-"true"` cleans first. It outputs `app`, the exported `.app`, and
-`archive`.
+"true"` cleans first. If you give `notary-key`, `notary-key-id` and
+`notary-issuer`, it notarizes and staples the app. It outputs `app`, the
+exported `.app`, and `archive`.
 
 ```yaml
 - id: app
-  uses: velocityzen/actions/xcode-archive@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+  uses: velocityzen/actions/xcode-archive@<pin> # v1.5.0
   with:
     project: Wool.xcodeproj
     scheme: Wool
     team-id: AEYF632Y3N
     version: ${{ github.event_name == 'push' && github.ref_name || '' }}
-- uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
-  with:
-    path: ${{ steps.app.outputs.app }}
-    key: ${{ secrets.NOTARY_KEY }}
-    key-id: ${{ secrets.NOTARY_KEY_ID }}
-    issuer: ${{ secrets.NOTARY_ISSUER }}
+    notary-key: ${{ secrets.NOTARY_KEY }}
+    notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
+    notary-issuer: ${{ secrets.NOTARY_ISSUER }}
 ```
 
 ### DMG
 
 **`dmg`** makes an app's DMG with a pinned [dmgs](https://github.com/velocityzen/dmgs):
 the app beside a link to Applications, over `background`, named for the app.
-Sign it with `codesign` (`options: ""`), then notarize it, which staples it.
+Sign and notarize it with `codesign`, with `options: ""` and the notary
+key.
 The app's and background's paths can't have a space yet.
 
 ```yaml
 - id: dmg
-  uses: velocityzen/actions/dmg@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+  uses: velocityzen/actions/dmg@<pin> # v1.5.0
   with:
     app: build/Plays.app
     background: resources/macos/dmg-background.tiff
     icon-size: "128"
-- uses: velocityzen/actions/codesign@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+- uses: velocityzen/actions/codesign@<pin> # v1.5.0
   with:
     paths: ${{ steps.dmg.outputs.path }}
     identity: ${{ steps.keychain.outputs.identity }}
     keychain: ${{ steps.keychain.outputs.keychain }}
     options: ""
+    notary-key: ${{ secrets.NOTARY_KEY }}
+    notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
+    notary-issuer: ${{ secrets.NOTARY_ISSUER }}
 ```
 
 ## Releases

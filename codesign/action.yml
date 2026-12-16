@@ -2,7 +2,8 @@ name: Codesign
 description: >-
   Signs files with a Developer ID for notarization: the hardened runtime and
   a secure timestamp, each verified after. Lists are signed in order, so
-  nested code goes before what contains it.
+  nested code goes before what contains it. Given the notary key, it then
+  notarizes the last path, as notarize does.
 inputs:
   paths:
     description: What to sign, one path a line, nested code first.
@@ -24,6 +25,25 @@ inputs:
   options:
     description: codesign --options; runtime is what notarization needs.
     default: runtime
+  notary-key:
+    description: >-
+      To notarize what was signed, the App Store Connect API key's
+      AuthKey_….p8, its text or in base64, with notary-key-id and
+      notary-issuer. Empty notarizes nothing.
+    default: ""
+  notary-key-id:
+    description: The API key's ID.
+    default: ""
+  notary-issuer:
+    description: The API key's issuer ID.
+    default: ""
+  staple:
+    description: Staple the notarization ticket to a .app, .dmg or .pkg.
+    default: "true"
+outputs:
+  notarization-id:
+    description: The notarization submission's ID, when it notarized.
+    value: ${{ steps.notarize.outputs.id }}
 runs:
   using: composite
   steps:
@@ -60,3 +80,22 @@ runs:
           codesign --display --verbose=2 "$target" 2>&1 \
             | grep -E '^(Identifier|Authority|TeamIdentifier|Timestamp|Runtime Version)=' || true
         done
+
+    # notarize's own script, so the two cannot drift apart.
+    - name: Notarize
+      id: notarize
+      if: inputs.notary-key != '' || inputs.notary-key-id != '' || inputs.notary-issuer != ''
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        NOTARY_KEY: ${{ inputs.notary-key }}
+        NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        NOTARY_ISSUER: ${{ inputs.notary-issuer }}
+        STAPLE: ${{ inputs.staple }}
+        TIMEOUT: 30m
+      run: |
+        target=""
+        while IFS= read -r line; do
+          if [ -n "$line" ]; then target=$line; fi
+        done <<< "$PATHS"
+        TARGET=$target "$GITHUB_ACTION_PATH/../notarize/notarize.sh"

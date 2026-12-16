@@ -3,6 +3,8 @@ description: >-
   Archives an Xcode scheme's app signed with a Developer ID as it's built,
   and exports it for distribution outside the App Store, as Product >
   Archive and Distribute App do. The app's versions can come from a tag.
+  Given the notary key, it then notarizes and staples the app, as notarize
+  does.
 inputs:
   project:
     description: The .xcodeproj.
@@ -41,7 +43,25 @@ inputs:
   path:
     description: Where the archive and the export go. Empty is under the runner's temp folder.
     default: ""
+  notary-key:
+    description: >-
+      To notarize what was signed, the App Store Connect API key's
+      AuthKey_….p8, its text or in base64, with notary-key-id and
+      notary-issuer. Empty notarizes nothing.
+    default: ""
+  notary-key-id:
+    description: The API key's ID.
+    default: ""
+  notary-issuer:
+    description: The API key's issuer ID.
+    default: ""
+  staple:
+    description: Staple the notarization ticket to a .app, .dmg or .pkg.
+    default: "true"
 outputs:
+  notarization-id:
+    description: The notarization submission's ID, when it notarized.
+    value: ${{ steps.notarize.outputs.id }}
   app:
     description: The exported .app.
     value: ${{ steps.export.outputs.app }}
@@ -51,6 +71,20 @@ outputs:
 runs:
   using: composite
   steps:
+    # Before the build, which takes minutes: all three, or none.
+    - name: Check the notary key
+      if: inputs.notary-key != '' || inputs.notary-key-id != '' || inputs.notary-issuer != ''
+      shell: bash
+      env:
+        NOTARY_KEY: ${{ inputs.notary-key }}
+        NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        NOTARY_ISSUER: ${{ inputs.notary-issuer }}
+      run: |
+        if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+          echo "::error::notary-key, notary-key-id and notary-issuer are all needed to notarize: some are empty."
+          exit 1
+        fi
+
     - name: Archive
       id: archive
       shell: bash
@@ -138,3 +172,17 @@ runs:
         fi
         codesign --verify --strict --deep "${apps[0]}"
         echo "app=${apps[0]}" >> "$GITHUB_OUTPUT"
+
+    # notarize's own script, so the two cannot drift apart.
+    - name: Notarize
+      id: notarize
+      if: inputs.notary-key != '' || inputs.notary-key-id != '' || inputs.notary-issuer != ''
+      shell: bash
+      env:
+        TARGET: ${{ steps.export.outputs.app }}
+        NOTARY_KEY: ${{ inputs.notary-key }}
+        NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        NOTARY_ISSUER: ${{ inputs.notary-issuer }}
+        STAPLE: ${{ inputs.staple }}
+        TIMEOUT: 30m
+      run: '"$GITHUB_ACTION_PATH/../notarize/notarize.sh"'

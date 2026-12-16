@@ -1,0 +1,42 @@
+name: Set up npm
+description: >-
+  Installs Node with npm's cache, then the package's dependencies with
+  npm ci, as every job that runs a Node package's scripts does first.
+inputs:
+  node-version:
+    description: The Node version, e.g. "24.x".
+    required: true
+  working-directory:
+    description: The package's folder, with its package-lock.json.
+    default: .
+  install:
+    description: >-
+      Packages to install after npm ci without saving them, split at
+      spaces, e.g. "fp-ts@2.16.0 io-ts@2.2.20" for the oldest peer
+      dependencies. Name each version exactly.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+    - name: npm ci
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci
+
+    # Outside the lock file on purpose: what install names is older than
+    # what the lock file has.
+    - name: npm install ${{ inputs.install }}
+      if: inputs.install != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGES: ${{ inputs.install }}
+      run: | # zizmor: ignore[adhoc-packages]
+        read -ra packages <<< "$PACKAGES"
+        npm install --no-save "${packages[@]}"

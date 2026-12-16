@@ -130,15 +130,44 @@ jobs:
           key-id: TEST000000
           issuer: 00000000-0000-0000-0000-000000000000
 
+      # codesign signs, then notarize's script stops at the key.
+      - name: Sign, then a notary key that isn't one
+        id: sign-not-a-key
+        continue-on-error: true
+        uses: $/codesign
+        with:
+          paths: ${{ runner.temp }}/actions-test
+          identity: ${{ steps.keychain.outputs.identity }}
+          keychain: ${{ steps.keychain.outputs.keychain }}
+          identifier: com.2dubs.actions-test
+          notary-key: not a key
+          notary-key-id: TEST000000
+          notary-issuer: 00000000-0000-0000-0000-000000000000
+
+      - name: Sign, then part of the notary key
+        id: sign-part-key
+        continue-on-error: true
+        uses: $/codesign
+        with:
+          paths: ${{ runner.temp }}/actions-test
+          identity: ${{ steps.keychain.outputs.identity }}
+          keychain: ${{ steps.keychain.outputs.keychain }}
+          identifier: com.2dubs.actions-test
+          notary-key-id: TEST000000
+
       - name: Each failed, leaving nothing behind
         env:
           WRONG_PASSWORD: ${{ steps.wrong-password.outcome }}
           NOT_BASE64: ${{ steps.not-base64.outcome }}
           NOT_A_KEY: ${{ steps.not-a-key.outcome }}
+          SIGN_NOT_A_KEY: ${{ steps.sign-not-a-key.outcome }}
+          SIGN_PART_KEY: ${{ steps.sign-part-key.outcome }}
         run: |
           test "$WRONG_PASSWORD" = failure
           test "$NOT_BASE64" = failure
           test "$NOT_A_KEY" = failure
+          test "$SIGN_NOT_A_KEY" = failure
+          test "$SIGN_PART_KEY" = failure
           if ls "$RUNNER_TEMP"/notary-*.p8 "$RUNNER_TEMP"/*.p12 2> /dev/null; then
             echo "::error::A key was left behind."
             exit 1
@@ -223,11 +252,19 @@ jobs:
           hdiutil detach -quiet "$RUNNER_TEMP/mounted"
           exit "$status"
 
-      - name: Delete the keychain
-        if: always()
+      # macos-keychain's post step, run here so the job can see that it
+      # works; the real one then finds the keychain gone.
+      - name: The post step deletes the keychain
         env:
-          KEYCHAIN: ${{ steps.keychain.outputs.keychain }}
-        run: if [ -n "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+          STATE_keychain: ${{ steps.keychain.outputs.keychain }}
+        run: |
+          node macos-keychain/post.mjs
+          test ! -e "$STATE_keychain"
+          if security list-keychains -d user | grep -qF "$STATE_keychain"; then
+            echo "::error::The keychain is still in the search list."
+            exit 1
+          fi
+          node macos-keychain/post.mjs
 
   swift:
     name: Swift (${{ matrix.runner }})
@@ -394,13 +431,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: $/setup-npm
         with:
           node-version: 24.x
-          cache: npm
-          cache-dependency-path: .github/test-node-package/package-lock.json
-
-      - run: npm ci
+          working-directory: .github/test-node-package
 
       - uses: $/npm-run
         with:
@@ -922,13 +956,25 @@ jobs:
           team-id: TEST000000
           build-settings: NOT_A_SETTING
 
+      - name: Part of the notary key
+        id: part-key
+        continue-on-error: true
+        uses: $/xcode-archive
+        with:
+          project: .
+          scheme: Nothing
+          team-id: TEST000000
+          notary-key-id: TEST000000
+
       - name: Each failed before it built
         env:
           NO_PROJECT: ${{ steps.no-project.outcome }}
           NOT_A_VERSION: ${{ steps.not-a-version.outcome }}
           NOT_A_SETTING: ${{ steps.not-a-setting.outcome }}
+          PART_KEY: ${{ steps.part-key.outcome }}
         run: |
           test "$NO_PROJECT" = failure
           test "$NOT_A_VERSION" = failure
           test "$NOT_A_SETTING" = failure
+          test "$PART_KEY" = failure
           test ! -e "$RUNNER_TEMP/xcode-archive/Nothing.xcarchive"
