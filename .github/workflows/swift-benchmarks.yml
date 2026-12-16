@@ -1,0 +1,154 @@
+# Runs a Swift package's benchmarks (ordo-one/benchmark) on this commit and on
+# the commit it is compared with, reports every metric's change in the run's
+# summary, and fails when a metric with a threshold regresses. The caller
+# sets when, usually on pushes and pull requests.
+name: Swift benchmarks
+
+on:
+  workflow_call:
+    inputs:
+      swift-version:
+        description: The release, e.g. "6.4" (the latest 6.4.x) or "6.4.2".
+        type: string
+        default: "6.4"
+      working-directory:
+        description: The benchmarks' package, from the repository's root.
+        type: string
+        default: Benchmarks
+      base:
+        description: >-
+          The commit or ref to compare with, e.g. origin/main. Empty compares
+          a pull request with its base branch, and a push with the commit it
+          was pushed on top of.
+        type: string
+        default: ""
+      macos-runner:
+        type: string
+        default: macos-26
+      xcode:
+        description: The Xcode to select, e.g. /Applications/Xcode_27.1.app; the runner's own otherwise.
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 45
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare benchmarks
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit to compare with is benchmarked too, so fetch history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select Xcode
+        if: inputs.xcode != ''
+        env:
+          XCODE: ${{ inputs.xcode }}
+        run: sudo xcode-select --switch "$XCODE"
+
+      - uses: $/setup-swift
+        with:
+          swift-version: ${{ inputs.swift-version }}
+
+      # There is nothing to compare with when that commit is unknown (a new
+      # branch, a force push, a scheduled run) or has no benchmarks this
+      # plugin can run.
+      - name: Find the commit to compare with
+        id: commits
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          PACKAGE: ${{ inputs.working-directory }}
+        run: |
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          base=""
+          if [ -n "$BASE" ]; then
+            base=$(git rev-parse --verify --quiet "$BASE^{commit}" || true)
+          fi
+          if [ -n "$base" ] && git show "$base:${PACKAGE#./}/Package.swift" 2>/dev/null | grep -q "ordo-one/benchmark"; then
+            echo "Comparing with $base."
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo "No benchmarks at the commit to compare with${BASE:+ ($BASE)}." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Benchmark the commit to compare with
+        if: steps.commits.outputs.base != ''
+        env:
+          BASE: ${{ steps.commits.outputs.base }}
+          HEAD: ${{ steps.commits.outputs.head }}
+        run: |
+          git checkout --quiet --force --detach "$BASE"
+          swift package --allow-writing-to-package-directory benchmark baseline update base --no-progress --quiet
+          git checkout --quiet --force --detach "$HEAD"
+
+      - name: Benchmark this commit
+        run: swift package --allow-writing-to-package-directory benchmark baseline update head --no-progress --quiet
+
+      # A step's summary holds at most 1 MiB, which every metric of every
+      # benchmark can pass, so a report too large for it goes to this step's
+      # log instead.
+      - name: Report
+        env:
+          BASE: ${{ steps.commits.outputs.base }}
+        run: |
+          report="$RUNNER_TEMP/benchmarks.md"
+          if [ -n "$BASE" ]; then
+            title="Every metric, the commit compared with vs this commit"
+            swift package benchmark baseline compare base head --format markdown --no-progress > "$report"
+          else
+            title="Every metric of this commit"
+            swift package benchmark baseline read head --format markdown --no-progress > "$report"
+          fi
+          size=$(wc -c < "$report")
+          if [ "$size" -le $((1000 * 1024)) ]; then
+            {
+              echo "<details><summary>$title</summary>"
+              echo
+              cat "$report"
+              echo
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$title is $((size / 1024)) KiB, too large for this summary; it is in the log of the Report step." >> "$GITHUB_STEP_SUMMARY"
+            echo "::group::$title"
+            cat "$report"
+            echo "::endgroup::"
+          fi
+
+      # Fails only on the metrics the benchmarks give thresholds to, such as
+      # malloc, object-allocation, retain and release counts. The thresholds
+      # come from the base commit's baseline, so a change to them applies
+      # from the commit after it.
+      - name: Check for regressions
+        if: steps.commits.outputs.base != ''
+        run: |
+          echo "## Changes past the thresholds" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          swift package benchmark baseline check base head --format markdown --no-progress \
+              > "$RUNNER_TEMP/check.md" 2> "$RUNNER_TEMP/check.err" || status=$?
+          cat "$RUNNER_TEMP/check.md" >> "$GITHUB_STEP_SUMMARY"
+          # In the log too, so a failure reads without opening the summary.
+          cat "$RUNNER_TEMP/check.md"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/check.err" >&2
+          # SwiftPM reports every plugin failure as exit status 1, so tell an
+          # improvement, which passes, from a regression or an error by the
+          # error the plugin names.
+          if grep -q "benchmarkThresholdImprovement" "$RUNNER_TEMP/check.err"; then
+            exit 0
+          fi
+          exit 1

@@ -278,6 +278,28 @@ jobs:
       thread-sanitizer: true
       timeout-minutes: 30
 
+  # This commit compared with itself, so the same code is checked against
+  # its own thresholds every run and must pass.
+  benchmarks:
+    name: Benchmarks compared
+    needs: zizmor
+    uses: $/.github/workflows/swift-benchmarks.yml
+    with:
+      working-directory: .github/test-package/Benchmarks
+      base: ${{ github.sha }}
+      timeout-minutes: 30
+
+  # A commit that isn't there: nothing to compare with, so it reports this
+  # commit's results alone.
+  benchmarks-alone:
+    name: Benchmarks alone
+    needs: zizmor
+    uses: $/.github/workflows/swift-benchmarks.yml
+    with:
+      working-directory: .github/test-package/Benchmarks
+      base: "0000000000000000000000000000000000000000"
+      timeout-minutes: 30
+
   # Nothing checked out: $/ finds the actions without it.
   signing-secrets:
     name: Signing secrets

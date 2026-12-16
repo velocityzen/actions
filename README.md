@@ -54,6 +54,37 @@ Its inputs: `swift-version`, `arguments`, `scale`
 `linux`, `linux-arm64`, `arm64-arguments`, `thread-sanitizer`,
 `thread-sanitizer-arguments`, `retry-on` and `timeout-minutes`.
 
+### Benchmarks
+
+A reusable workflow running a package's
+[benchmarks](https://github.com/ordo-one/benchmark) on macOS, on this commit
+and on the commit it compares with: a pull request's base, or the commit a
+push went on top of. Every metric's change goes in the run's summary. If a
+metric regresses past its threshold, the run fails. Give wall-clock time an
+empty threshold, `BenchmarkThresholds()`, because the plugin checks a metric
+with no threshold against its default ones. If there is no commit to
+compare with, or that commit has no benchmarks, the run reports this
+commit's results alone.
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  benchmarks:
+    uses: velocityzen/actions/.github/workflows/swift-benchmarks.yml@<pin> # v1.5.0
+    with:
+      macos-runner: xcode-27
+      xcode: /Applications/Xcode_27.1.app
+```
+
+Its inputs: `swift-version`, `working-directory` (the benchmarks' package,
+`Benchmarks` by default), `base` (a commit or ref to compare with instead),
+`macos-runner`, `xcode` and `timeout-minutes`.
+
 ## Signing and notarizing on macOS
 
 The secrets, the same names in every repository:
