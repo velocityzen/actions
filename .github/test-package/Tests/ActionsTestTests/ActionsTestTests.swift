@@ -12,3 +12,10 @@ import Testing
         #expect(one() == 2, "one isn't two")
     }
 }
+
+// Skipped where the workflow asks, to see xcode-test fail on a skip unless
+// allow-skipped is "true".
+@Test(.disabled(if: ProcessInfo.processInfo.environment["TEST_PACKAGE_SKIP"] != nil))
+func skippedWhenAsked() {
+    #expect(one() == 1)
+}

@@ -300,6 +300,86 @@ jobs:
       base: "0000000000000000000000000000000000000000"
       timeout-minutes: 30
 
+  # iOS on the macOS 26 image, with Xcode 26.6 as fp-swift selects it, and
+  # watchOS on the xcode-27 image, whose watchOS runtime xcode-test waits
+  # for and retries on.
+  xcode-test:
+    name: Xcode test (${{ matrix.device }})
+    needs: zizmor
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone
+            runner: macos-26
+            developer-dir: /Applications/Xcode_26.6.app/Contents/Developer
+          - device: Apple Watch
+            runner: xcode-27
+            developer-dir: /Applications/Xcode_27.1.app/Contents/Developer
+    env:
+      DEVELOPER_DIR: ${{ matrix.developer-dir }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: test
+        uses: $/xcode-test
+        with:
+          device: ${{ matrix.device }}
+          working-directory: .github/test-package
+
+      - name: It counted every test
+        env:
+          TOTAL: ${{ steps.test.outputs.total }}
+          PASSED: ${{ steps.test.outputs.passed }}
+        run: test "$TOTAL" = 3 && test "$PASSED" = 3
+
+      # xcodebuild passes the TEST_RUNNER_ variables to the tests, without
+      # the prefix.
+      - name: A test that fails
+        id: fails
+        continue-on-error: true
+        uses: $/xcode-test
+        env:
+          TEST_RUNNER_TEST_PACKAGE_FAIL: "1"
+        with:
+          device: ${{ matrix.device }}
+          working-directory: .github/test-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.fails.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: A test that is skipped
+        id: skipped
+        continue-on-error: true
+        uses: $/xcode-test
+        env:
+          TEST_RUNNER_TEST_PACKAGE_SKIP: "1"
+        with:
+          device: ${{ matrix.device }}
+          scheme: ActionsTest-Package
+          working-directory: .github/test-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.skipped.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: A skip allowed
+        uses: $/xcode-test
+        env:
+          TEST_RUNNER_TEST_PACKAGE_SKIP: "1"
+        with:
+          device: ${{ matrix.device }}
+          allow-skipped: "true"
+          working-directory: .github/test-package
+
   npm-run:
     name: npm run
     needs: zizmor

@@ -18,6 +18,34 @@ uses: velocityzen/actions/notarize@306cf89815ab5b567604004a6019536aec1059bc # v1
 - **`swift-sdk`**: installs an SDK bundle, such as the Static Linux or
   Android SDK, from `url` once its `sha256` checks out. It must be for the
   toolchain's exact version.
+- **`xcode-test`**: runs `xcodebuild test` on the first simulator whose
+  name holds `device`, newest OS first. It waits for the runtimes to
+  settle. If a runtime unloads before the tests run, it tries again. If a
+  test fails, no test runs, or a test is skipped, the step fails. Set
+  `allow-skipped: "true"` to pass skips. Empty `scheme` takes the
+  package's `-Package` scheme. It outputs `total`, `passed`, `skipped`,
+  `failed` and `result-bundle`.
+
+```yaml
+simulators:
+  runs-on: xcode-27
+  strategy:
+    fail-fast: false
+    matrix:
+      device: [iPhone, Apple TV, Apple Watch, Apple Vision]
+  env:
+    DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: velocityzen/actions/xcode-test@<pin> # v1.5.0
+      with:
+        device: ${{ matrix.device }}
+```
+
+To give the tests on a simulator a variable, start its name with
+`TEST_RUNNER_`. xcodebuild passes only those, without the prefix.
 
 ```yaml
 - uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0

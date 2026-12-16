@@ -1,0 +1,59 @@
+name: Xcode test
+description: >-
+  Runs a package's or project's tests with xcodebuild on the first simulator
+  whose name holds device, that the selected Xcode can test on and that
+  boots, newest OS first. It waits for the simulator runtimes to settle and
+  tries again if one is unloaded before the tests run, as the xcode-27
+  image's watchOS runtime can be. It fails when a test fails, when no test
+  ran, or when a test was skipped.
+inputs:
+  device:
+    description: Text in the simulator's name, e.g. "iPhone", "Apple TV", "Apple Watch" or "Apple Vision".
+    required: true
+  scheme:
+    description: >-
+      The scheme to test. Empty takes the one scheme there is, or the
+      package's "-Package" scheme, which has every test target.
+    default: ""
+  arguments:
+    description: >-
+      More xcodebuild arguments, split at spaces, e.g.
+      "-only-testing:MyTests/someTest()". No quoting: an argument can't hold
+      a space.
+    default: ""
+  working-directory:
+    description: The package's or project's folder.
+    default: .
+  allow-skipped:
+    description: '"true" passes a run where some tests were skipped.'
+    default: "false"
+  settle-minutes:
+    description: How long to wait, in all, for the runtimes to settle and a simulator to boot.
+    default: "20"
+outputs:
+  result-bundle:
+    description: The .xcresult bundle.
+    value: ${{ steps.test.outputs.result-bundle }}
+  total:
+    description: How many tests ran.
+    value: ${{ steps.test.outputs.total }}
+  passed:
+    value: ${{ steps.test.outputs.passed }}
+  skipped:
+    value: ${{ steps.test.outputs.skipped }}
+  failed:
+    value: ${{ steps.test.outputs.failed }}
+runs:
+  using: composite
+  steps:
+    - name: xcodebuild test on ${{ inputs.device }}
+      id: test
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        DEVICE: ${{ inputs.device }}
+        SCHEME: ${{ inputs.scheme }}
+        ARGUMENTS: ${{ inputs.arguments }}
+        ALLOW_SKIPPED: ${{ inputs.allow-skipped }}
+        SETTLE_MINUTES: ${{ inputs.settle-minutes }}
+      run: '"$GITHUB_ACTION_PATH/test.sh"'
