@@ -4,7 +4,7 @@ GitHub Actions shared by velocityzen's apps and packages. Pin each by
 commit, as every action is pinned:
 
 ```yaml
-uses: velocityzen/actions/notarize@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+uses: velocityzen/actions/notarize@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
 ```
 
 ## Swift
@@ -39,7 +39,7 @@ simulators:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: velocityzen/actions/xcode-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    - uses: velocityzen/actions/xcode-test@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
       with:
         device: ${{ matrix.device }}
 ```
@@ -48,10 +48,10 @@ To give the tests on a simulator a variable, start its name with
 `TEST_RUNNER_`. xcodebuild passes only those, without the prefix.
 
 ```yaml
-- uses: velocityzen/actions/setup-swift@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+- uses: velocityzen/actions/setup-swift@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     swift-version: "6.4"
-- uses: velocityzen/actions/swift-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+- uses: velocityzen/actions/swift-test@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     arguments: --parallel
 ```
@@ -71,7 +71,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
     with:
       arguments: --filter PropertyTests
       scale: "20"
@@ -103,7 +103,7 @@ permissions:
   contents: read
 jobs:
   benchmarks:
-    uses: velocityzen/actions/.github/workflows/swift-benchmarks.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/swift-benchmarks.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
     with:
       macos-runner: xcode-27
       xcode: /Applications/Xcode_27.1.app
@@ -141,10 +141,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   zizmor:
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   ci:
     needs: zizmor
-    uses: velocityzen/actions/.github/workflows/node-ci.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/node-ci.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
     with:
       peer-floor: fp-ts@2.16.0 io-ts@2.2.20
       peer-floor-scripts: test:unit
@@ -182,7 +182,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: velocityzen/actions/.github/workflows/node-nightly.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/node-nightly.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
     with:
       scripts: |
         test:props
@@ -231,7 +231,7 @@ gh secret set NOTARY_ISSUER
 
 ```yaml
 - id: secrets
-  uses: velocityzen/actions/signing-secrets@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  uses: velocityzen/actions/signing-secrets@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     developer-id-p12: ${{ secrets.DEVELOPER_ID_P12 != '' }}
     developer-id-p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD != '' }}
@@ -244,11 +244,11 @@ In the signing job, run only `if: needs.<job>.outputs.sign == 'true'`:
 
 ```yaml
 - id: keychain
-  uses: velocityzen/actions/macos-keychain@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  uses: velocityzen/actions/macos-keychain@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     p12: ${{ secrets.DEVELOPER_ID_P12 }}
     password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-- uses: velocityzen/actions/codesign@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+- uses: velocityzen/actions/codesign@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     paths: bin/runners
     identity: ${{ steps.keychain.outputs.identity }}
@@ -282,7 +282,7 @@ exported `.app`, and `archive`.
 
 ```yaml
 - id: app
-  uses: velocityzen/actions/xcode-archive@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  uses: velocityzen/actions/xcode-archive@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     project: Wool.xcodeproj
     scheme: Wool
@@ -303,12 +303,12 @@ The app's and background's paths can't have a space yet.
 
 ```yaml
 - id: dmg
-  uses: velocityzen/actions/dmg@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  uses: velocityzen/actions/dmg@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     app: build/Plays.app
     background: resources/macos/dmg-background.tiff
     icon-size: "128"
-- uses: velocityzen/actions/codesign@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+- uses: velocityzen/actions/codesign@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   with:
     paths: ${{ steps.dmg.outputs.path }}
     identity: ${{ steps.keychain.outputs.identity }}
@@ -338,12 +338,12 @@ steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     with:
       persist-credentials: false
-  - uses: velocityzen/actions/release-notes@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  - uses: velocityzen/actions/release-notes@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
       path: dist
       merge-multiple: true
-  - uses: velocityzen/actions/github-release@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+  - uses: velocityzen/actions/github-release@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
     with:
       tag: ${{ github.ref_name }}
       files: dist/*
@@ -384,7 +384,7 @@ build:
   steps:
     # … once the DMG is notarized:
     - id: sparkle
-      uses: velocityzen/actions/sparkle-sign@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+      uses: velocityzen/actions/sparkle-sign@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
       with:
         path: ${{ steps.dmg.outputs.path }}
         private-key: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -401,7 +401,7 @@ publish:
       with:
         ref: main
         persist-credentials: false
-    - uses: velocityzen/actions/sparkle-appcast@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    - uses: velocityzen/actions/sparkle-appcast@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
       with:
         url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/App.dmg
         signature: ${{ needs.build.outputs.signature }}
@@ -424,7 +424,7 @@ audits the workflows and actions, and its findings fail the job.
 ```yaml
 jobs:
   zizmor:
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@f3e5b6867b677f62b7d0929caa4a579cdae207e9 # v1.5.1
   build:
     needs: zizmor
 ```
