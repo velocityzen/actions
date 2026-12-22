@@ -119,9 +119,10 @@ Its inputs: `swift-version`, `working-directory` (the benchmarks' package,
   `npm ci`. `install` adds packages without saving them, such as the
   oldest peer dependencies.
 - **`npm-run`**: runs `scripts`, npm scripts one a line, in order, and stops
-  at the first that fails. `unchanged-paths` names paths the scripts must
-  leave as committed, such as a docs folder that a script makes. If the
-  scripts change one, the step fails.
+  at the first that fails. The scripts get an empty standard input.
+  `unchanged-paths` names paths the scripts must leave as committed, such as
+  a docs folder that a script makes. If the scripts change one, the step
+  fails.
 
 ### CI
 

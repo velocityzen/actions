@@ -31,7 +31,9 @@ runs:
           if [ -z "$script" ]; then continue; fi
           echo "::group::npm run $script"
           status=0
-          npm run "$script" || status=$?
+          # Its own empty input: a script that reads the loop's takes the names
+          # of the scripts after it, and they are skipped.
+          npm run "$script" < /dev/null || status=$?
           echo "::endgroup::"
           if [ "$status" -ne 0 ]; then
             echo "::error::npm run $script failed ($status); its output is in the group above."

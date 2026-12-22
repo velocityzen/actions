@@ -460,6 +460,22 @@ jobs:
           OUTCOME: ${{ steps.fails.outcome }}
         run: test "$OUTCOME" = failure
 
+      # It passes if read-input takes the name of the script after it.
+      - name: A script that fails after one that reads its input
+        id: fails-after-read
+        continue-on-error: true
+        uses: $/npm-run
+        with:
+          scripts: |
+            read-input
+            fail
+          working-directory: .github/test-node-package
+
+      - name: It failed
+        env:
+          OUTCOME: ${{ steps.fails-after-read.outcome }}
+        run: test "$OUTCOME" = failure
+
       - name: A script that changes docs
         id: stale
         continue-on-error: true

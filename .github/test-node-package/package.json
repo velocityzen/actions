@@ -7,6 +7,7 @@
     "docs": "node -e \"require('fs').writeFileSync('docs/index.txt', 'Made by npm run docs.')\"",
     "docs:stale": "node -e \"require('fs').writeFileSync('docs/index.txt', 'Changed.')\"",
     "fail": "node -e \"process.exit(3)\"",
+    "read-input": "node -e \"process.stdin.resume()\"",
     "check:floor": "node -e \"const v = require('semver/package.json').version; if (v !== '7.0.0') { console.error('semver is ' + v + ', not the floor 7.0.0'); process.exit(1) }\"",
     "check:nightly": "node -e \"if (process.env.PROPERTY_TESTS !== 'nightly') { console.error('PROPERTY_TESTS is not nightly'); process.exit(1) }\""
   },
